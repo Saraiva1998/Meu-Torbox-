@@ -715,7 +715,7 @@ async function main() {
     ['torboxKey', 'tmdbKey', 'includeCam', 'audioDubbed', 'audioSubtitled',
      'fallback', 'sortBy', 'sourceTorrent', 'sourceWebdl', 'sourceUsenet',
      'strictYear', 'showSize', 'maxStreams', 'testTorbox', 'testTmdb',
-     'testResult', 'installUrl', 'copy', 'installStremio', 'copyManual',
+     'torboxResult', 'tmdbResult', 'installUrl', 'copy', 'installStremio', 'copyManual',
      'importUrl', 'importBtn', 'formError', 'selectedCounter',
      'summaryQualities', 'summaryAudios'].forEach((id) => {
       assert.ok(html.indexOf('id="' + id + '"') >= 0, id);
@@ -835,6 +835,16 @@ async function main() {
       st.behaviorHints.filename ===
         'Filme.Exemplo.2024.1080p.Dublado.mkv');
     assert.strictEqual(iguais.length, 1);
+  });
+
+  await test('script da pagina configure e valido (regressao regex)', async () => {
+    const res = await call(handler, '/configure');
+    const script = res.body.match(/<script>([\s\S]*)<\/script>/)[1];
+    // Nao executa, so garante que o JS renderizado nao tem erro de sintaxe
+    // (regex invalida quebrava todos os botoes, inclusive os testes).
+    new Function(script);
+    assert.ok(res.body.indexOf('id="torboxResult"') >= 0);
+    assert.ok(res.body.indexOf('id="tmdbResult"') >= 0);
   });
 
   await test('OPTIONS responde CORS', async () => {

@@ -157,7 +157,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.5.1',
+    version: '1.5.2',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -287,7 +287,7 @@ function configureHtml() {
   #formError{display:none;background:rgba(255,61,0,.12);
     border:1px solid rgba(255,61,0,.55);color:#ffc4b3;padding:12px 14px;
     border-radius:14px;margin-top:16px;line-height:1.5}
-  #testResult{min-height:1.4em;color:#ffd9bd;font-weight:600}
+  .test-result{min-height:1.4em;color:#ffd9bd;font-weight:600}
   footer{margin-top:22px;color:#7d90a5;font-size:13px;line-height:1.55;text-align:center}
 </style>
 </head>
@@ -329,6 +329,7 @@ function configureHtml() {
     <p class="hint">Fica nas configurações da sua conta em
       <a href="https://torbox.app" target="_blank" rel="noopener">torbox.app</a>.</p>
     <button id="testTorbox" class="test-btn" type="button">Testar TorBox</button>
+    <p id="torboxResult" class="hint test-result" role="status"></p>
 
     <label for="tmdbKey">Chave de API do TMDB (v3)</label>
     <div class="key-row">
@@ -341,7 +342,7 @@ function configureHtml() {
       <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org, em Configurações → API</a>.
       Serve para descobrir título e ano do que você abre no Nuvio.</p>
     <button id="testTmdb" class="test-btn" type="button">Testar TMDB</button>
-    <p id="testResult" class="hint" role="status"></p>
+    <p id="tmdbResult" class="hint test-result" role="status"></p>
   </section>
 
   <section class="card" aria-labelledby="personalizeTitulo">
@@ -480,7 +481,7 @@ function configureHtml() {
     var bytes = new TextEncoder().encode(text);
     var binary = '';
     bytes.forEach(function (b) { binary += String.fromCharCode(b); });
-    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_')
+    return btoa(binary).replace(/\\+/g, '-').replace(/\\\//g, '_')
       .replace(/=+$/, '');
   }
   function base64UrlDecode(segment) {
@@ -582,7 +583,7 @@ function configureHtml() {
       base64UrlEncode(JSON.stringify(payload)) + '/manifest.json';
     $('installUrl').value = url;
     install.setAttribute('aria-disabled', 'false');
-    install.href = 'stremio://' + url.replace(/^https?:\/\//, '');
+    install.href = 'stremio://' + url.replace(/^https?:\\/\\//, '');
     return url;
   }
 
@@ -654,9 +655,13 @@ function configureHtml() {
 
   function testConnection(kind, inputId, label) {
     var key = $(inputId).value.trim();
-    var out = $('testResult');
+    var out = $(kind === 'torbox' ? 'torboxResult' : 'tmdbResult');
     if (!key) { out.textContent = 'Cole a chave do ' + label + ' primeiro.'; return; }
     out.textContent = 'Testando ' + label + '...';
+    var button = $(kind === 'torbox' ? 'testTorbox' : 'testTmdb');
+    var originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Testando...';
     var body = {};
     body[kind === 'torbox' ? 'torboxKey' : 'tmdbKey'] = key;
     fetch('/test/' + kind, {
@@ -677,7 +682,11 @@ function configureHtml() {
           'Confira se copiou a chave inteira.';
       }
     }).catch(function () {
-      out.textContent = 'Não consegui testar o ' + label + ' agora.';
+      out.textContent = 'Não consegui testar o ' + label + ' agora. ' +
+        'Confira sua conexão e tente de novo.';
+    }).then(function () {
+      button.disabled = false;
+      button.textContent = originalText;
     });
   }
   $('testTorbox').addEventListener('click', function () {
@@ -692,7 +701,7 @@ function configureHtml() {
     var out = $('importResult');
     try {
       var segment = raw;
-      var match = raw.match(/\/([A-Za-z0-9_-]+)\/manifest\.json/);
+      var match = raw.match(/\\/([A-Za-z0-9_-]+)\\/manifest\\.json/);
       if (match) segment = match[1];
       var config = JSON.parse(base64UrlDecode(segment));
       if (!config.torboxKey || !config.tmdbKey) throw new Error('sem chaves');
