@@ -159,7 +159,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.6.0',
+    version: '1.6.1',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -1550,6 +1550,30 @@ function sortMatches(a, b, sortBy) {
   return b.titleScore - a.titleScore;
 }
 
+// Cache em memoria da instancia quente: titulos TMDB por 6h e lista da
+// biblioteca TorBox por 45s. Nada e persistido; some ao reiniciar.
+const CACHE_BY_FETCH = new WeakMap();
+function cacheFor(fetchImpl) {
+  let cache = CACHE_BY_FETCH.get(fetchImpl);
+  if (!cache) {
+    cache = { tmdb: new Map(), torbox: new Map() };
+    CACHE_BY_FETCH.set(fetchImpl, cache);
+  }
+  return cache;
+}
+function cachedPromise(map, key, ttlMs, load) {
+  const now = Date.now();
+  const hit = map.get(key);
+  if (hit && hit.expires > now) return hit.promise;
+  const promise = load();
+  map.set(key, { promise: promise, expires: now + ttlMs });
+  promise.catch(function () {
+    const current = map.get(key);
+    if (current && current.promise === promise) map.delete(key);
+  });
+  return promise;
+}
+
 async function analyze(fetchImpl, config, type, videoId) {
   const fetchJson = makeFetchJson(fetchImpl);
   const parts = String(videoId || '').split(':');
@@ -1562,8 +1586,18 @@ async function analyze(fetchImpl, config, type, videoId) {
   }
 
   const opts = normalizeOptions(config);
-  const meta = await resolveTmdbByImdb(fetchJson, imdbId, type, config.tmdbKey);
-  const downloads = await listTorBox(fetchJson, config.torboxKey);
+  const cache = cacheFor(fetchImpl);
+  // TMDB e TorBox em paralelo (antes era um depois do outro).
+  const both = await Promise.all([
+    cachedPromise(cache.tmdb, type + ':' + imdbId, 6 * 60 * 60 * 1000,
+      function () {
+        return resolveTmdbByImdb(fetchJson, imdbId, type, config.tmdbKey);
+      }),
+    cachedPromise(cache.torbox, String(config.torboxKey || ''), 45 * 1000,
+      function () { return listTorBox(fetchJson, config.torboxKey); })
+  ]);
+  const meta = both[0];
+  const downloads = both[1];
   const candidates = collectCandidates(downloads);
   const evaluated = candidates
     .filter(function (candidate) {

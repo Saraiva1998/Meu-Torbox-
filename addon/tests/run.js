@@ -868,6 +868,26 @@ async function main() {
       { audioMode: 'dubbed', includeUnmarkedAudio: true }).included, true);
   });
 
+  await test('cache: segunda busca reaproveita TMDB e lista TorBox', async () => {
+    let listCalls = 0;
+    let findCalls = 0;
+    const base = makeFetch();
+    const counting = async function (url, init) {
+      const u = String(url);
+      if (u.indexOf('/downloads/mylist') >= 0) listCalls++;
+      if (u.indexOf('api.themoviedb.org/3/find/') >= 0) findCalls++;
+      return base(url, init);
+    };
+    const h = createHandler({ fetchImpl: counting });
+    const path = '/' + CONFIG + '/stream/movie/tt1111111.json';
+    const first = await call(h, path);
+    const second = await call(h, path);
+    assert.strictEqual(JSON.parse(first.body).streams.length,
+      JSON.parse(second.body).streams.length);
+    assert.strictEqual(listCalls, 1);
+    assert.strictEqual(findCalls, 2); // pt-BR + en-US, so na primeira vez
+  });
+
   await test('script da pagina configure e valido (regressao regex)', async () => {
     const res = await call(handler, '/configure');
     const script = res.body.match(/<script>([\s\S]*)<\/script>/)[1];
