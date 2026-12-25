@@ -203,6 +203,9 @@ async function main() {
     assert.ok(res.body.indexOf('Copiar URL') >= 0);
     assert.ok(res.body.indexOf('Testar TorBox') >= 0);
     assert.ok(res.body.indexOf('Testar TMDB') >= 0);
+    assert.ok(res.body.indexOf('torbox.app/brand-kit/torbox-symbol.svg') >= 0);
+    assert.ok(res.body.indexOf('Addon não oficial') >= 0);
+    assert.ok(res.body.indexOf('--green: #00e676') >= 0);
   });
 
   await test('rewrite Vercel: __path preserva manifest/configure/configurado', async () => {

@@ -69,7 +69,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.0.1',
+    version: '1.1.0',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox, somente com áudio PT-BR por padrão. Não busca ' +
@@ -95,34 +95,107 @@ function configureHtml() {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Configurar ${ADDON_NAME}</title>
+<meta name="theme-color" content="#050d08">
+<link rel="icon" href="https://torbox.app/brand-kit/torbox-symbol.svg">
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; margin: 0;
-         padding: 24px 16px; background: #101418; color: #eef2f5; }
-  main { max-width: 520px; margin: 0 auto; }
-  h1 { font-size: 24px; margin: 0 0 8px; }
-  p { line-height: 1.5; color: #c4ced6; }
-  label { display: block; margin: 18px 0 6px; font-weight: 600; }
+  :root {
+    --bg: #050d08; --surface: #0a1710; --surface-2: #0e2016;
+    --border: #1d3a28; --text: #f2f7f3; --muted: #a9bcae;
+    --green: #00e676; --green-2: #00c853; --teal: #00bfa5;
+    --deep: #0d3b2e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    margin: 0; padding: 28px 16px 40px; color: var(--text);
+    background:
+      radial-gradient(560px 320px at 85% -60px, rgba(0,191,165,.28), transparent 65%),
+      radial-gradient(640px 380px at -10% 0, rgba(0,230,118,.20), transparent 60%),
+      linear-gradient(160deg, #07130c 0%, var(--bg) 55%, #04140f 100%);
+    background-color: var(--bg); min-height: 100vh;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .35;
+    background-image: radial-gradient(rgba(0,230,118,.16) 1px, transparent 1.4px);
+    background-size: 22px 22px;
+    mask-image: linear-gradient(180deg, #000 0%, transparent 55%);
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 55%);
+  }
+  main {
+    position: relative; max-width: 540px; margin: 0 auto;
+    background: linear-gradient(180deg, rgba(20,44,30,.92), rgba(10,23,16,.96));
+    border: 1px solid var(--border); border-radius: 22px;
+    padding: 26px 22px 28px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+  .brand img { width: 48px; height: 48px; flex: 0 0 auto; }
+  h1 { font-size: 26px; line-height: 1.1; margin: 0; letter-spacing: -.02em; }
+  h1 .accent { color: var(--green); }
+  .badge {
+    display: inline-block; margin-top: 8px; padding: 4px 10px;
+    font-size: 12px; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; color: #8ff5bd;
+    background: rgba(0,230,118,.10); border: 1px solid rgba(0,230,118,.35);
+    border-radius: 999px;
+  }
+  p { line-height: 1.55; color: var(--muted); }
+  label { display: block; margin: 20px 0 7px; font-weight: 700; }
   input[type="password"], input[type="text"] {
-    width: 100%; box-sizing: border-box; padding: 12px; font-size: 16px;
-    border-radius: 10px; border: 1px solid #39434d; background: #171d23;
-    color: #eef2f5; }
-  .toggle { display: flex; align-items: center; gap: 10px; margin-top: 20px;
-            font-weight: 600; }
-  .toggle input { width: 22px; height: 22px; }
-  button { width: 100%; padding: 14px; margin-top: 20px; font-size: 16px;
-           font-weight: 700; border: 0; border-radius: 10px;
-           background: #2fbf71; color: #07130c; cursor: pointer; }
-  button.secondary { background: #26313b; color: #eef2f5; }
-  .warn { background: #3a2b12; border: 1px solid #8a6a2a; color: #f3d9a4;
-          padding: 12px; border-radius: 10px; }
+    width: 100%; padding: 13px 14px; font-size: 16px; border-radius: 12px;
+    border: 1px solid var(--border); background: #07130c; color: var(--text);
+    outline: none; transition: border-color .15s, box-shadow .15s;
+  }
+  input[type="password"]:focus, input[type="text"]:focus {
+    border-color: var(--green);
+    box-shadow: 0 0 0 3px rgba(0,230,118,.22);
+  }
+  input::placeholder { color: #6f8577; }
+  .toggle {
+    display: flex; align-items: center; gap: 12px; margin-top: 22px;
+    padding: 14px; border: 1px solid var(--border); border-radius: 14px;
+    background: var(--surface-2); font-weight: 700; cursor: pointer;
+  }
+  .toggle input {
+    width: 24px; height: 24px; flex: 0 0 auto; accent-color: var(--green-2);
+  }
+  button {
+    width: 100%; padding: 15px; margin-top: 14px; font-size: 16px;
+    font-weight: 800; border: 0; border-radius: 12px; cursor: pointer;
+    background: linear-gradient(90deg, var(--green), var(--teal));
+    color: #03130a; box-shadow: 0 10px 26px rgba(0,230,118,.25);
+    transition: transform .1s, filter .15s;
+  }
+  button:active { transform: translateY(1px); filter: brightness(1.05); }
+  button.secondary {
+    background: transparent; color: #c9f7da;
+    border: 1px solid rgba(0,230,118,.45); box-shadow: none;
+  }
+  .warn {
+    background: rgba(255,176,0,.08); border: 1px solid rgba(255,176,0,.4);
+    color: #f5d79a; padding: 13px 14px; border-radius: 14px;
+  }
   #result { display: none; }
   #installUrl { word-break: break-all; }
-  .hint { font-size: 14px; }
+  .hint { font-size: 14px; margin-top: 7px; }
+  .hint a { color: var(--green); }
+  #testResult { min-height: 1.4em; color: #c9f7da; font-weight: 600; }
+  footer {
+    margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border);
+    font-size: 13px; color: #7e937f; line-height: 1.5;
+  }
 </style>
 </head>
 <body>
 <main>
-  <h1>${ADDON_NAME}</h1>
+  <div class="brand">
+    <img src="https://torbox.app/brand-kit/torbox-symbol.svg"
+         alt="Símbolo do TorBox" width="48" height="48">
+    <div>
+      <h1>TorBox <span class="accent">Library</span></h1>
+      <span class="badge">Addon não oficial · funciona com TorBox</span>
+    </div>
+  </div>
   <p>Este addon reproduz no Nuvio somente arquivos que já estão na sua
      biblioteca TorBox. Preencha suas chaves para gerar sua URL de
      instalação.</p>
@@ -162,6 +235,9 @@ function configureHtml() {
     <p class="hint">Cole essa URL no Nuvio em
        Settings → Content &amp; Discovery → Addons.</p>
   </div>
+  <footer>Feito por você, para a sua biblioteca. Este addon não é do
+     TorBox nem é endossado por ele — ele apenas usa a sua conta, com as
+     suas chaves, para tocar no Nuvio o que já está nela.</footer>
 </main>
 <script>
   function base64UrlEncode(text) {
