@@ -205,6 +205,24 @@ async function main() {
     assert.ok(res.body.indexOf('Testar TMDB') >= 0);
   });
 
+  await test('rewrite Vercel: __path preserva manifest/configure/configurado', async () => {
+    const base = await call(handler, '/api/index.js?__path=manifest.json');
+    assert.strictEqual(base.status, 200);
+    assert.strictEqual(JSON.parse(base.body).name, 'TorBox Library');
+    const conf = await call(handler, '/api/index.js?__path=configure');
+    assert.strictEqual(conf.status, 200);
+    assert.ok(conf.body.indexOf('torboxKey') >= 0);
+    const configured = await call(handler,
+      '/api/index.js?__path=' + CONFIG + '/manifest.json');
+    assert.strictEqual(configured.status, 200);
+    assert.strictEqual(
+      JSON.parse(configured.body).behaviorHints.configurationRequired, false);
+    const stream = await call(handler,
+      '/api/index.js?__path=' + CONFIG + '/stream/movie/tt1111111.json');
+    assert.strictEqual(stream.status, 200);
+    assert.ok(JSON.parse(stream.body).streams.length > 0);
+  });
+
   await test('config encode/decode ida e volta, padrao PT-BR ligado', async () => {
     const decoded = decodeConfig(CONFIG);
     assert.strictEqual(decoded.torboxKey, 'chave-torbox-inventada');

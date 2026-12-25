@@ -69,7 +69,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.0.0',
+    version: '1.0.1',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox, somente com áudio PT-BR por padrão. Não busca ' +
@@ -833,6 +833,27 @@ function readJsonBody(req) {
   });
 }
 
+function requestPathname(req) {
+  // Na Vercel, o rewrite para /api/index.js pode trocar req.url pelo
+  // destino; o caminho original vai no parametro __path (vercel.json).
+  const parsed = new URL(req.url || '/', 'http://localhost');
+  const forwarded = parsed.searchParams.get('__path');
+  if (forwarded !== null) {
+    return '/' + forwarded.replace(/^\/+/, '');
+  }
+  if ((parsed.pathname === '/api/index.js' || parsed.pathname === '/api') &&
+      req.headers) {
+    const original = req.headers['x-vercel-original-url'] ||
+      req.headers['x-original-url'];
+    if (original) {
+      try {
+        return new URL(original, 'http://localhost').pathname;
+      } catch (e) { /* usa o pathname abaixo */ }
+    }
+  }
+  return parsed.pathname;
+}
+
 function createHandler(options) {
   const fetchImpl = (options && options.fetchImpl) ||
     (typeof fetch !== 'undefined' ? fetch : null);
@@ -843,7 +864,7 @@ function createHandler(options) {
         send(res, 204, 'text/plain; charset=utf-8', '');
         return;
       }
-      const pathname0 = new URL(req.url || '/', 'http://localhost').pathname;
+      const pathname0 = requestPathname(req);
       if (req.method === 'POST' &&
           (pathname0 === '/test/torbox' || pathname0 === '/test/tmdb')) {
         if (!fetchImpl) {
@@ -874,7 +895,7 @@ function createHandler(options) {
         return;
       }
 
-      const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+      const pathname = requestPathname(req);
       const segments = pathname.split('/').filter(Boolean).map((segment) => {
         try {
           return decodeURIComponent(segment);
