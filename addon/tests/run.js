@@ -723,6 +723,7 @@ async function main() {
     assert.ok(html.indexOf('<details') >= 0);
     assert.ok(html.indexOf('data-quality="2160"') >= 0);
     assert.ok(html.indexOf('🇧🇷 Dublado') >= 0);
+    assert.ok(html.indexOf('Todos os conteúdos da sua') >= 0);
     assert.ok(/id="showSize"[^>]*checked/.test(html));
     assert.ok(/id="maxStreams"[^>]*value="20"/.test(html));
     assert.ok(html.indexOf('stremio://') >= 0);

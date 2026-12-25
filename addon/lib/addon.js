@@ -157,7 +157,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.5.3',
+    version: '1.5.4',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -305,6 +305,7 @@ function configureHtml() {
     <span class="info-chip">⚡ Configuração rápida</span>
     <span class="info-chip">🎛️ Tudo personalizado</span>
     <span class="info-chip">📺 Compatível com Nuvio/Stremio</span>
+    <span class="info-chip">🗂️ Torrents • Web • Usenet</span>
   </div>
 
   <section class="card" aria-labelledby="contaTitulo">
@@ -389,6 +390,12 @@ function configureHtml() {
       <span class="chevron">⌄</span>
     </summary>
     <div class="details-body">
+      <p class="hint" style="margin-top:0">Todos os conteúdos da sua
+        biblioteca aparecem juntos nos resultados: <strong>torrents,
+        web downloads e usenet</strong>. Cada cartão de fonte mostra a
+        origem, por exemplo “WEB-DL • Torrent” ou “BLURAY REMUX •
+        Usenet”. Desligue um catálogo abaixo se não quiser ver aquele
+        tipo de arquivo.</p>
       <div class="chips">
         <button class="chip source-chip" id="sourceTorrent" type="button" data-source="torrent" aria-pressed="true"><span class="check">✓</span>Torrents</button>
         <button class="chip source-chip" id="sourceWebdl" type="button" data-source="webdl" aria-pressed="true"><span class="check">✓</span>Web downloads</button>
