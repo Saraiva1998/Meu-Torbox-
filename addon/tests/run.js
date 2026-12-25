@@ -706,7 +706,7 @@ async function main() {
     const res = await call(handler, '/configure');
     const html = res.body;
     ['Conta e chaves', 'Personalize sua experiência', 'Qualidade de vídeo',
-     'Idioma e áudio', 'Fallback automático', 'Catálogos',
+     'Idioma e áudio', 'Fallback automático', 'Configurações da biblioteca',
      'Configurações avançadas', 'Tudo pronto para começar.',
      'Mostra alternativas se a sua preferência não estiver disponível.',
      'Instalar no Stremio', 'Copiar link manualmente'].forEach((text) => {
@@ -724,6 +724,7 @@ async function main() {
     assert.ok(html.indexOf('data-quality="2160"') >= 0);
     assert.ok(html.indexOf('🇧🇷 Dublado') >= 0);
     assert.ok(html.indexOf('Todos os conteúdos da sua') >= 0);
+    assert.ok(html.indexOf('Configurações da biblioteca') >= 0);
     assert.ok(/id="showSize"[^>]*checked/.test(html));
     assert.ok(/id="maxStreams"[^>]*value="20"/.test(html));
     assert.ok(html.indexOf('stremio://') >= 0);

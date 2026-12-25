@@ -157,7 +157,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.5.4',
+    version: '1.5.5',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -383,9 +383,9 @@ function configureHtml() {
     </div>
   </section>
 
-  <details class="card">
+  <details class="card" open>
     <summary>
-      <span><span class="t">Catálogos</span>
+      <span><span class="t">Configurações da biblioteca</span>
       <span class="d" style="display:block">De quais partes da sua conta os arquivos podem vir.</span></span>
       <span class="chevron">⌄</span>
     </summary>
@@ -394,14 +394,14 @@ function configureHtml() {
         biblioteca aparecem juntos nos resultados: <strong>torrents,
         web downloads e usenet</strong>. Cada cartão de fonte mostra a
         origem, por exemplo “WEB-DL • Torrent” ou “BLURAY REMUX •
-        Usenet”. Desligue um catálogo abaixo se não quiser ver aquele
+        Usenet”. Desligue um tipo abaixo se não quiser ver aquele
         tipo de arquivo.</p>
       <div class="chips">
         <button class="chip source-chip" id="sourceTorrent" type="button" data-source="torrent" aria-pressed="true"><span class="check">✓</span>Torrents</button>
         <button class="chip source-chip" id="sourceWebdl" type="button" data-source="webdl" aria-pressed="true"><span class="check">✓</span>Web downloads</button>
         <button class="chip source-chip" id="sourceUsenet" type="button" data-source="usenet" aria-pressed="true"><span class="check">✓</span>Usenet</button>
       </div>
-      <p class="hint">Pelo menos um catálogo precisa ficar selecionado.</p>
+      <p class="hint">Pelo menos um tipo precisa ficar selecionado.</p>
     </div>
   </details>
 
@@ -544,7 +544,7 @@ function configureHtml() {
     }
     if (!config.sources.torrent && !config.sources.webdl &&
         !config.sources.usenet) {
-      return 'Selecione pelo menos um catálogo (Torrents, Web ou Usenet).';
+      return 'Selecione pelo menos um tipo (Torrents, Web ou Usenet).';
     }
     if (!config.maxStreams || config.maxStreams < 1 || config.maxStreams > 30) {
       return 'O máximo de fontes precisa ficar entre 1 e 30.';
@@ -613,7 +613,7 @@ function configureHtml() {
     $('summaryAudios').textContent = audioCount +
       (audioCount === 1 ? ' áudio' : ' áudios');
     $('summarySources').textContent = sourceCount +
-      (sourceCount === 1 ? ' catálogo' : ' catálogos');
+      (sourceCount === 1 ? ' tipo de arquivo' : ' tipos de arquivo');
 
     var error = validationError(config);
     var install = $('installStremio');
