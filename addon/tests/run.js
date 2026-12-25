@@ -255,6 +255,7 @@ async function main() {
     assert.strictEqual(manifest.resources[0].name, 'stream');
     assert.strictEqual(manifest.behaviorHints.configurable, true);
     assert.strictEqual(manifest.behaviorHints.configurationRequired, true);
+    assert.strictEqual(manifest.logo, 'https://cdn.xperience-app.com/avatars/nuvio/doug-pixar-profile-avatar.webp');
   });
 
   await test('manifest configurado: configurationRequired false', async () => {
@@ -285,7 +286,7 @@ async function main() {
     assert.ok(res.body.indexOf('Copiar link manualmente') >= 0);
     assert.ok(res.body.indexOf('Testar TorBox') >= 0);
     assert.ok(res.body.indexOf('Testar TMDB') >= 0);
-    assert.ok(res.body.indexOf('torbox.app/brand-kit/torbox-symbol.svg') >= 0);
+    assert.ok(res.body.indexOf('https://cdn.xperience-app.com/avatars/nuvio/doug-pixar-profile-avatar.webp') >= 0);
     assert.ok(res.body.indexOf('Addon não oficial') >= 0);
     assert.ok(res.body.indexOf('linear-gradient(90deg,#ff8a00') >= 0);
   });

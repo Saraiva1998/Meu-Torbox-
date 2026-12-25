@@ -157,13 +157,14 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.5.0',
+    version: '1.5.1',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
       'com áudio PT-BR por padrão. Não busca ' +
       'torrents novos nem fontes externas.',
-    logo: 'https://www.google.com/s2/favicons?domain=torbox.app&sz=128',
+    logo: 'https://cdn.xperience-app.com/avatars/nuvio/doug-pixar-profile-avatar.webp',
+    background: 'https://cdn.xperience-app.com/avatars/nuvio/doug-pixar-profile-avatar.webp',
     types: ['movie', 'series'],
     idPrefixes: ['tt'],
     resources: [
@@ -185,7 +186,7 @@ function configureHtml() {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Configurar TorBox Library</title>
 <meta name="theme-color" content="#0b0f14">
-<link rel="icon" href="https://torbox.app/brand-kit/torbox-symbol.svg">
+<link rel="icon" href="https://cdn.xperience-app.com/avatars/nuvio/doug-pixar-profile-avatar.webp">
 <style>
   :root{
     --bg:#0b0f14; --card:#121a22; --card2:#0f161e; --border:#1e2a36;
@@ -203,7 +204,7 @@ function configureHtml() {
     font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
   .eyebrow::before{content:"";width:26px;height:2px;background:var(--orange);border-radius:2px}
   .brand{display:flex;align-items:center;gap:14px;margin-top:14px}
-  .brand img{width:46px;height:46px}
+  .brand img{width:64px;height:64px;border-radius:50%;object-fit:cover;border:2px solid #ff7a1a;box-shadow:0 8px 24px rgba(255,106,0,.35)}
   h1{font-size:34px;line-height:1.08;margin:0;letter-spacing:-.02em}
   h1 .accent{color:var(--orange)}
   .subtitle{color:var(--muted);line-height:1.55;margin:12px 0 0}
@@ -294,7 +295,7 @@ function configureHtml() {
 <main>
   <div class="eyebrow">TorBox Library · Addon não oficial</div>
   <div class="brand">
-    <img src="https://torbox.app/brand-kit/torbox-symbol.svg" alt="Símbolo do TorBox" width="46" height="46">
+    <img class="addon-avatar" src="https://cdn.xperience-app.com/avatars/nuvio/doug-pixar-profile-avatar.webp" alt="Avatar do addon TorBox Library" width="64" height="64">
     <h1>Sua biblioteca,<br><span class="accent">do seu jeito.</span></h1>
   </div>
   <p class="subtitle">Reproduz no Nuvio somente arquivos que já estão na sua
