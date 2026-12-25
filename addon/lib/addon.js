@@ -93,6 +93,7 @@ function normalizeOptions(raw) {
   }
   const fallback = typeof input.fallback === 'boolean'
     ? input.fallback : false;
+  const includeUnmarkedAudio = input.includeUnmarkedAudio === true;
 
   const rawSources = (input.sources && typeof input.sources === 'object')
     ? input.sources : {};
@@ -112,6 +113,7 @@ function normalizeOptions(raw) {
     includeCam,
     audioMode,
     fallback,
+    includeUnmarkedAudio,
     onlyPtBrAudio: audioMode === 'dubbed', // derivado, compatibilidade
     excludeCam: !includeCam, // derivado, compatibilidade
     minQuality: Math.min.apply(null, qualities), // derivado
@@ -157,7 +159,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.5.6',
+    version: '1.6.0',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -381,6 +383,20 @@ function configureHtml() {
         <span class="track"></span>
       </span>
     </div>
+
+    <div class="toggle-row">
+      <div>
+        <div class="t">Incluir sem marcação de áudio</div>
+        <div class="d">Mostra também arquivos cujo nome não diz
+          dublado/PT-BR/dual/MULTi. Eles podem ter áudio PT-BR dentro,
+          mas o nome não garante. Aparecem depois dos dublados.</div>
+      </div>
+      <span class="switch">
+        <input id="includeUnmarked" type="checkbox"
+               aria-label="Incluir sem marcação de áudio">
+        <span class="track"></span>
+      </span>
+    </div>
   </section>
 
   <details class="card" open>
@@ -526,6 +542,7 @@ function configureHtml() {
         : subtitled ? 'subtitled' : 'dubbed',
       audioSelected: dubbed || subtitled,
       fallback: $('fallback').checked,
+      includeUnmarkedAudio: $('includeUnmarked').checked,
       sources: sources,
       sortBy: $('sortBy').value,
       maxStreams: parseInt($('maxStreams').value, 10),
@@ -583,6 +600,7 @@ function configureHtml() {
         includeCam: config.includeCam,
         audioMode: config.audioMode,
         fallback: config.fallback,
+        includeUnmarkedAudio: config.includeUnmarkedAudio,
         sources: config.sources,
         sortBy: config.sortBy,
         maxStreams: config.maxStreams,
@@ -603,6 +621,7 @@ function configureHtml() {
     setPressed($('audioDubbed'), audioMode !== 'subtitled');
     setPressed($('audioSubtitled'), audioMode !== 'dubbed');
     $('fallback').checked = config.fallback === true;
+    $('includeUnmarked').checked = config.includeUnmarkedAudio === true;
     var sources = config.sources || {};
     document.querySelectorAll('.source-chip').forEach(function (chip) {
       setPressed(chip, sources[chip.dataset.source] !== false);
@@ -654,6 +673,7 @@ function configureHtml() {
       includeCam: config.includeCam,
       audioMode: config.audioMode,
       fallback: config.fallback,
+      includeUnmarkedAudio: config.includeUnmarkedAudio,
       sources: config.sources,
       sortBy: config.sortBy,
       maxStreams: config.maxStreams,
@@ -710,7 +730,7 @@ function configureHtml() {
       update();
     });
   });
-  ['torboxKey', 'tmdbKey', 'fallback', 'sortBy', 'maxStreams',
+  ['torboxKey', 'tmdbKey', 'fallback', 'includeUnmarked', 'sortBy', 'maxStreams',
    'strictYear', 'showSize'].forEach(function (id) {
     $(id).addEventListener('input', update);
     $(id).addEventListener('change', update);
@@ -806,6 +826,7 @@ function configureHtml() {
         audioMode: config.audioMode ||
           (config.onlyPtBrAudio === false ? 'both' : 'dubbed'),
         fallback: config.fallback,
+        includeUnmarkedAudio: config.includeUnmarkedAudio,
         sources: config.sources,
         sortBy: config.sortBy,
         maxStreams: config.maxStreams,
@@ -827,7 +848,7 @@ function configureHtml() {
     try { localStorage.removeItem(PREFS_KEY); } catch (e) { /* ignora */ }
     applyPrefs({
       qualities: [2160, 1080, 720, 480], includeCam: false,
-      audioMode: 'dubbed', fallback: false,
+      audioMode: 'dubbed', fallback: false, includeUnmarkedAudio: false,
       sources: { torrent: true, webdl: true, usenet: true },
       sortBy: 'quality', maxStreams: 20, strictYear: false, showSize: true
     });
@@ -941,6 +962,10 @@ function audioPtBrScore(text) {
     if (s.indexOf(marker) >= 0) return 2;
   }
   if (s.indexOf(' dual ') >= 0) return 1;
+  // MULTi/multi-audio: varias faixas de audio, em releases da biblioteca
+  // costuma incluir PT-BR mesmo sem dizer "dublado" no nome.
+  if (s.indexOf(' multi ') >= 0 || s.indexOf(' multiaudio ') >= 0 ||
+      s.indexOf(' multi audio ') >= 0) return 1;
   return 0;
 }
 
@@ -1176,7 +1201,9 @@ function evaluateCandidate(candidate, meta, type, season, episode, options) {
 
   candidate.audioFallback = false;
   if (opts.audioMode === 'dubbed' && candidate.audioScore === 0) {
-    if (opts.fallback) {
+    if (opts.includeUnmarkedAudio) {
+      // Sem marcacao no nome: entra, mas ranqueia depois dos dublados.
+    } else if (opts.fallback) {
       // Alternativa: so aparece se nenhuma fonte PT-BR casar (analyze).
       candidate.audioFallback = true;
     } else {
@@ -1430,7 +1457,12 @@ function languageLine(combined, audioScore) {
     .replace(/[^a-z0-9]+/g, ' ') + ' ';
   const legendado = / (legendado|legendada|subtitled|subbed) /.test(s);
   if (audioScore === 2) return '🗣️ 🇧🇷 Dublado';
-  if (audioScore === 1) return '🗣️ 🇧🇷 Dublado 💬 Legendado';
+  if (audioScore === 1) {
+    if (/ (multi|multiaudio) /.test(s) && s.indexOf(' dual ') < 0) {
+      return '🗣️ 🌐 Multi-áudio';
+    }
+    return '🗣️ 🇧🇷 Dublado 💬 Legendado';
+  }
   if (legendado) return '💬 Legendado';
   if (/ (original|eng|english) /.test(s)) return '🌐 Original';
   return '';

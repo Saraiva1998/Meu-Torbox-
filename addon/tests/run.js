@@ -846,6 +846,28 @@ async function main() {
     assert.strictEqual(iguais.length, 1);
   });
 
+  await test('MULTi conta como multi-audio; sem marcacao so com opcao', async () => {
+    assert.strictEqual(_internals.audioPtBrScore(
+      'The.Vampire.Diaries.S06E21.I.ll.Wed.You.in.the.Golden.Summertime.MULTi.1080p.NF.WEB.DDP.x264-BTT.mkv'), 1);
+    assert.strictEqual(_internals.audioPtBrScore(
+      'The.Vampire.Diaries.S06E21.1080p.AMZN.WEB-DL.DDP5.1.h264-Artgenone.mkv'), 0);
+    const meta = { titles: ['The Vampire Diaries'], year: 2009 };
+    const multi = _internals.evaluateCandidate(
+      { downloadType: 'torrent', sourceId: 1, fileId: 1, size: 1,
+        torrentName: 'The Vampire Diaries',
+        fileName: 'The.Vampire.Diaries.S06E21.MULTi.1080p.NF.WEB.DDP.x264-BTT.mkv' },
+      meta, 'series', 6, 21, { audioMode: 'dubbed' });
+    assert.strictEqual(multi.included, true);
+    const unmarked = { downloadType: 'torrent', sourceId: 2, fileId: 2, size: 1,
+      torrentName: 'The Vampire Diaries',
+      fileName: 'The.Vampire.Diaries.S06E21.1080p.AMZN.WEB-DL.DDP5.1.h264-Artgenone.mkv' };
+    assert.strictEqual(_internals.evaluateCandidate(
+      unmarked, meta, 'series', 6, 21, { audioMode: 'dubbed' }).included, false);
+    assert.strictEqual(_internals.evaluateCandidate(
+      unmarked, meta, 'series', 6, 21,
+      { audioMode: 'dubbed', includeUnmarkedAudio: true }).included, true);
+  });
+
   await test('script da pagina configure e valido (regressao regex)', async () => {
     const res = await call(handler, '/configure');
     const script = res.body.match(/<script>([\s\S]*)<\/script>/)[1];
