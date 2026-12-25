@@ -728,7 +728,12 @@ async function main() {
     assert.ok(html.indexOf('stremio://') >= 0);
     assert.ok(html.indexOf('https://torbox.app') >= 0);
     assert.ok(html.indexOf('themoviedb.org/settings/api') >= 0);
-    assert.ok(html.indexOf('localStorage') < 0);
+    assert.ok(html.indexOf('torbox-library-prefs') >= 0);
+    assert.ok(html.indexOf('id="resetPrefs"') >= 0);
+    const savePrefs = html.slice(html.indexOf('function savePrefs'),
+      html.indexOf('function applyPrefs'));
+    assert.ok(savePrefs.indexOf('torboxKey') < 0);
+    assert.ok(savePrefs.indexOf('tmdbKey') < 0);
     assert.ok(html.indexOf('alert(') < 0);
   });
 

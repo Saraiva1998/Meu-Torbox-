@@ -157,7 +157,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.5.2',
+    version: '1.5.3',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -458,6 +458,10 @@ function configureHtml() {
 
     <a id="installStremio" class="primary" href="#" aria-disabled="true">Instalar no Stremio →</a>
     <a id="copyManual" class="manual" href="#">Copiar link manualmente</a>
+    <a id="resetPrefs" class="manual" href="#">Restaurar opções padrão</a>
+    <p class="hint" style="text-align:center">Suas opções ficam salvas
+      neste navegador para configurações futuras. Suas chaves nunca são
+      salvas.</p>
     <p class="hint" style="text-align:center">Suas escolhas são aplicadas
       automaticamente ao link. No Nuvio, cole o link em
       Settings → Content &amp; Discovery → Addons.</p>
@@ -541,8 +545,54 @@ function configureHtml() {
     return '';
   }
 
+  var PREFS_KEY = 'torbox-library-prefs';
+  function savePrefs(config) {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({
+        qualities: config.qualities,
+        includeCam: config.includeCam,
+        audioMode: config.audioMode,
+        fallback: config.fallback,
+        sources: config.sources,
+        sortBy: config.sortBy,
+        maxStreams: config.maxStreams,
+        strictYear: config.strictYear,
+        showSize: config.showSize
+      }));
+    } catch (e) { /* navegador sem armazenamento: segue sem salvar */ }
+  }
+  function applyPrefs(config) {
+    var qualities = Array.isArray(config.qualities)
+      ? config.qualities : [2160, 1080, 720, 480];
+    document.querySelectorAll('.quality-chip').forEach(function (chip) {
+      setPressed(chip,
+        qualities.indexOf(parseInt(chip.dataset.quality, 10)) >= 0);
+    });
+    setPressed($('includeCam'), config.includeCam === true);
+    var audioMode = config.audioMode || 'dubbed';
+    setPressed($('audioDubbed'), audioMode !== 'subtitled');
+    setPressed($('audioSubtitled'), audioMode !== 'dubbed');
+    $('fallback').checked = config.fallback === true;
+    var sources = config.sources || {};
+    document.querySelectorAll('.source-chip').forEach(function (chip) {
+      setPressed(chip, sources[chip.dataset.source] !== false);
+    });
+    $('sortBy').value = ['quality', 'audio', 'size'].indexOf(config.sortBy) >= 0
+      ? config.sortBy : 'quality';
+    $('maxStreams').value = config.maxStreams || 20;
+    $('strictYear').checked = config.strictYear === true;
+    $('showSize').checked = config.showSize !== false;
+  }
+  function loadPrefs() {
+    try {
+      var raw = localStorage.getItem(PREFS_KEY);
+      if (raw) applyPrefs(JSON.parse(raw));
+    } catch (e) { /* preferencias invalidas: usa os padroes */ }
+  }
+
   function update() {
     var config = currentConfig();
+    savePrefs(config);
     var qualityCount = config.qualities.length + (config.includeCam ? 1 : 0);
     var audioCount = (pressed($('audioDubbed')) ? 1 : 0) +
       (pressed($('audioSubtitled')) ? 1 : 0);
@@ -717,30 +767,20 @@ function configureHtml() {
           return q >= minQ && (maxQ === 0 || q <= maxQ);
         });
       }
-      document.querySelectorAll('.quality-chip').forEach(function (chip) {
-        setPressed(chip,
-          qualities.indexOf(parseInt(chip.dataset.quality, 10)) >= 0);
+      applyPrefs({
+        qualities: qualities,
+        includeCam: typeof config.includeCam === 'boolean'
+          ? config.includeCam
+          : typeof config.excludeCam === 'boolean' ? !config.excludeCam : true,
+        audioMode: config.audioMode ||
+          (config.onlyPtBrAudio === false ? 'both' : 'dubbed'),
+        fallback: config.fallback,
+        sources: config.sources,
+        sortBy: config.sortBy,
+        maxStreams: config.maxStreams,
+        strictYear: config.strictYear,
+        showSize: config.showSize
       });
-      var includeCam = typeof config.includeCam === 'boolean'
-        ? config.includeCam
-        : typeof config.excludeCam === 'boolean' ? !config.excludeCam : true;
-      setPressed($('includeCam'), includeCam);
-
-      var audioMode = config.audioMode ||
-        (config.onlyPtBrAudio === false ? 'both' : 'dubbed');
-      setPressed($('audioDubbed'), audioMode !== 'subtitled');
-      setPressed($('audioSubtitled'), audioMode !== 'dubbed');
-      $('fallback').checked = config.fallback === true;
-
-      var sources = config.sources || {};
-      document.querySelectorAll('.source-chip').forEach(function (chip) {
-        setPressed(chip, sources[chip.dataset.source] !== false);
-      });
-      $('sortBy').value = ['quality', 'audio', 'size'].indexOf(config.sortBy) >= 0
-        ? config.sortBy : 'quality';
-      $('maxStreams').value = config.maxStreams || 20;
-      $('strictYear').checked = config.strictYear === true;
-      $('showSize').checked = config.showSize !== false;
       out.textContent = 'Configuração importada. Ajuste o que quiser: o ' +
         'link abaixo já foi atualizado.';
       showError('');
@@ -751,6 +791,20 @@ function configureHtml() {
     }
   });
 
+  $('resetPrefs').addEventListener('click', function (event) {
+    event.preventDefault();
+    try { localStorage.removeItem(PREFS_KEY); } catch (e) { /* ignora */ }
+    applyPrefs({
+      qualities: [2160, 1080, 720, 480], includeCam: false,
+      audioMode: 'dubbed', fallback: false,
+      sources: { torrent: true, webdl: true, usenet: true },
+      sortBy: 'quality', maxStreams: 20, strictYear: false, showSize: true
+    });
+    showError('');
+    update();
+  });
+
+  loadPrefs();
   update();
 </script>
 </body>
