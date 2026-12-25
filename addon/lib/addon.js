@@ -81,7 +81,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.2.0',
+    version: '1.2.1',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -436,6 +436,23 @@ function cleanTokens(text) {
   });
 }
 
+// Variantes em alfabetos nao latinos (cirilico, arabe, chines...) perdem as
+// letras na normalizacao e sobra so o numero: "Дюна 3" vira "3", que casava
+// com qualquer arquivo com "3" no nome (Season 3, V.3...). Uma variante so
+// vale se tiver alguma palavra de verdade, fora termos genericos de parte/
+// temporada.
+const GENERIC_TITLE_TOKENS = new Set([
+  'part', 'parte', 'season', 'temporada', 'episode', 'episodio', 'chapter',
+  'capitulo', 'volume', 'vol', 'the', 'and', 'of', 'de', 'do', 'da', 'dos',
+  'das', 'e', 'a', 'o', 'um', 'uma', 'one', 'two', 'three', 'four', 'five',
+  'um', 'dois', 'tres', 'quatro', 'cinco', 'ii', 'iii', 'iv', 'v'
+]);
+function isMeaningfulTitle(title) {
+  return cleanTokens(title).some(function (token) {
+    return /[a-z]{2,}/.test(token) && !GENERIC_TITLE_TOKENS.has(token);
+  });
+}
+
 // Pontua o titulo: 100 = frase em sequencia, 85 = todos os tokens presentes,
 // abaixo disso = fracao de tokens presentes (so para diagnostico).
 function titleScore(combinedName, titles) {
@@ -443,6 +460,7 @@ function titleScore(combinedName, titles) {
   const haystackSet = new Set(haystack);
   let best = { score: 0, matchedTitle: '' };
   (titles || []).forEach(function (title) {
+    if (!isMeaningfulTitle(title)) return;
     const tokens = cleanTokens(title);
     if (!tokens.length) return;
     let contiguous = false;
@@ -665,7 +683,7 @@ function pickTmdbResult(data, isSeries) {
 
 function addTitle(titles, seen, raw) {
   const title = String(raw || '').trim();
-  if (title.length < 2) return;
+  if (title.length < 2 || !isMeaningfulTitle(title)) return;
   const key = normalize(title);
   if (!key || seen.has(key)) return;
   seen.add(key);
@@ -898,6 +916,7 @@ async function debugStream(fetchImpl, config, type, videoId) {
         origem: DOWNLOAD_TYPES[normalizeDownloadType(c.downloadType)].label,
         download: c.sourceName,
         audioPtBr: audioLabel(c.audioScore),
+        varianteQueCasou: c.matchedTitle || null,
         incluido: c.included,
         motivos: c.included ? ['incluído'] : c.reasons
       };

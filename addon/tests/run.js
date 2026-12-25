@@ -447,6 +447,31 @@ async function main() {
     assert.strictEqual(streams.length, 6);
   });
 
+  await test('regressao Duna 3: variante nao latina nao casa so pelo numero', async () => {
+    const meta = {
+      titles: ['Duna: Parte Três', 'Dune: Part Three', 'Дюна 3', '沙丘3',
+               '듄 3', 'Duna 3'],
+      year: '2026'
+    };
+    const errados = [
+      'The.Odyssey.2026.1080p.CAMRip.Dublado.V.3.mkv',
+      '[Anipakku] Shingeki no Kyojin - Season 3 51.mkv'
+    ];
+    errados.forEach((fileName) => {
+      const c = _internals.evaluateCandidate(
+        { downloadType: 'torrent', sourceId: 1, fileId: 1,
+          torrentName: 'Pack Dublado', fileName, size: 1000 },
+        meta, 'movie', null, null, true);
+      assert.strictEqual(c.included, false, fileName);
+    });
+    const certo = _internals.evaluateCandidate(
+      { downloadType: 'torrent', sourceId: 1, fileId: 2,
+        torrentName: 'Duna Parte 3 Dublado',
+        fileName: 'Duna.Parte.3.2026.1080p.Dublado.mkv', size: 1000 },
+      meta, 'movie', null, null, true);
+    assert.strictEqual(certo.included, true);
+  });
+
   await test('OPTIONS responde CORS', async () => {
     const res = await call(handler, '/manifest.json', 'OPTIONS');
     assert.strictEqual(res.status, 204);
