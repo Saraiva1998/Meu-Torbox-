@@ -81,7 +81,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.2.1',
+    version: '1.3.0',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -360,17 +360,31 @@ function isVideoFile(name) {
 
 function parseQuality(text) {
   const s = String(text || '').toLowerCase();
-  if (/\b(2160p|4k|uhd)\b/.test(s)) return { label: '2160p', rank: 2160 };
-  if (/\b(1080p|fhd|full[ ._-]?hd)\b/.test(s)) {
-    return { label: '1080p', rank: 1080 };
+  // Qualidade da fonte desempata dentro da mesma resolucao:
+  // remux > bluray > web > hdrip/dvdrip > desconhecida > cam/ts.
+  let sourceRank = 1;
+  if (/\bremux\b/.test(s)) sourceRank = 5;
+  else if (/\b(bluray|blu[ ._-]?ray|bdrip|brrip)\b/.test(s)) sourceRank = 4;
+  else if (/\b(web[ ._-]?dl|webrip|web)\b/.test(s)) sourceRank = 3;
+  else if (/\b(hdrip|dvdrip|dvd)\b/.test(s)) sourceRank = 2;
+  else if (/\b(camrip|hdcam|hdts|cam|ts|telesync|telecine)\b/.test(s)) {
+    sourceRank = 0;
   }
-  if (/\b720p\b/.test(s)) return { label: '720p', rank: 720 };
-  if (/\b(480p|sd)\b/.test(s)) return { label: '480p', rank: 480 };
-  const generic = s.match(/\b(\d{3,4})p\b/);
-  if (generic) {
-    return { label: generic[1] + 'p', rank: parseInt(generic[1], 10) || 0 };
+  let label = 'Auto';
+  let rank = 0;
+  if (/\b(2160p|4k|uhd)\b/.test(s)) { label = '2160p'; rank = 2160; }
+  else if (/\b(1080p|fhd|full[ ._-]?hd)\b/.test(s)) {
+    label = '1080p'; rank = 1080;
+  } else if (/\b720p\b/.test(s)) { label = '720p'; rank = 720; }
+  else if (/\b(480p|sd)\b/.test(s)) { label = '480p'; rank = 480; }
+  else {
+    const generic = s.match(/\b(\d{3,4})p\b/);
+    if (generic) {
+      label = generic[1] + 'p';
+      rank = parseInt(generic[1], 10) || 0;
+    }
   }
-  return { label: 'Auto', rank: 0 };
+  return { label, rank, sourceRank };
 }
 
 function formatSize(bytes) {
@@ -557,7 +571,9 @@ function evaluateCandidate(candidate, meta, type, season, episode, onlyPtBr) {
   candidate.titleScore = title.score;
   candidate.matchedTitle = title.matchedTitle;
   candidate.audioScore = audioPtBrScore(combined);
-  candidate.qualityRank = parseQuality(combined).rank;
+  const quality = parseQuality(combined);
+  candidate.qualityRank = quality.rank;
+  candidate.sourceRank = quality.sourceRank;
   candidate.yearScore = 1;
 
   if (!isVideoFile(candidate.fileName)) {
@@ -825,12 +841,17 @@ async function requestStream(fetchJson, apiKey, candidate) {
   }
 }
 
+// Da melhor qualidade para a pior: resolucao, fonte (remux/bluray/web/cam),
+// audio PT-BR explicito antes do dual, e arquivo maior primeiro.
 function sortMatches(a, b) {
-  if (b.audioScore !== a.audioScore) return b.audioScore - a.audioScore;
-  if (b.yearScore !== a.yearScore) return b.yearScore - a.yearScore;
-  if (b.titleScore !== a.titleScore) return b.titleScore - a.titleScore;
   if (b.qualityRank !== a.qualityRank) return b.qualityRank - a.qualityRank;
-  return b.size - a.size;
+  if ((b.sourceRank || 0) !== (a.sourceRank || 0)) {
+    return (b.sourceRank || 0) - (a.sourceRank || 0);
+  }
+  if (b.audioScore !== a.audioScore) return b.audioScore - a.audioScore;
+  if (b.size !== a.size) return b.size - a.size;
+  if (b.yearScore !== a.yearScore) return b.yearScore - a.yearScore;
+  return b.titleScore - a.titleScore;
 }
 
 async function analyze(fetchImpl, config, type, videoId) {

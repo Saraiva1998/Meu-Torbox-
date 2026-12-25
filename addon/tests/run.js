@@ -275,20 +275,24 @@ async function main() {
     assert.strictEqual(viaPai.included, true);
   });
 
-  await test('filme: dublado entra, dual depois, legendado/sem fora', async () => {
+  await test('filme: melhor qualidade primeiro, legendado/sem fora', async () => {
     const res = await call(
       handler, '/' + CONFIG + '/stream/movie/tt1111111.json');
     assert.strictEqual(res.status, 200);
     const streams = JSON.parse(res.body).streams;
-    // dublado c/ ano, titulo traduzido, dublado sem ano, dual
+    // 2160p dual, 1080p dublado, 1080p titulo traduzido, 720p dublado
     assert.strictEqual(streams.length, 4);
-    assert.ok(streams[0].behaviorHints.filename.indexOf('2024.1080p.Dublado') >= 0);
-    assert.ok(streams[3].behaviorHints.filename.indexOf('Dual') >= 0);
+    assert.ok(streams[0].behaviorHints.filename.indexOf('2160p.Dual') >= 0);
+    assert.ok(streams[1].behaviorHints.filename.indexOf('2024.1080p.Dublado') >= 0);
+    assert.ok(streams[3].behaviorHints.filename.indexOf('720p.Dublado') >= 0);
+    const ranks = streams.map((st) =>
+      parseInt((st.name.match(/(\d+)p/) || [])[1], 10));
+    assert.deepStrictEqual(ranks, ranks.slice().sort((a, b) => b - a));
     assert.ok(!streams.some((st) =>
       st.behaviorHints.filename.indexOf('1999') >= 0));
     assert.ok(streams[0].url.indexOf('cdn.exemplo.invalid') >= 0);
     assert.ok(streams[0].url.indexOf('chave-torbox') < 0);
-    assert.strictEqual(streams[0].behaviorHints.videoSize, 2000000000);
+    assert.strictEqual(streams[0].behaviorHints.videoSize, 8000000000);
   });
 
   await test('filtro desligado: legendado e sem marcacao entram', async () => {
@@ -305,7 +309,7 @@ async function main() {
       .map((st) => st.behaviorHints.filename);
     assert.ok(names.indexOf('Filme.Exemplo.720p.Dublado.mkv') >= 0);
     assert.ok(names.indexOf('Titulo.Traduzido.2024.1080p.Dublado.mkv') >= 0);
-    // com ano igual ranqueia antes do sem ano
+    // 1080p ranqueia antes do 720p
     assert.ok(names.indexOf('Filme.Exemplo.2024.1080p.Dublado.mkv') <
       names.indexOf('Filme.Exemplo.720p.Dublado.mkv'));
   });
@@ -470,6 +474,15 @@ async function main() {
         fileName: 'Duna.Parte.3.2026.1080p.Dublado.mkv', size: 1000 },
       meta, 'movie', null, null, true);
     assert.strictEqual(certo.included, true);
+  });
+
+  await test('qualidade da fonte: remux/bluray/web antes de cam na mesma resolucao', async () => {
+    assert.ok(_internals.parseQuality('Filme 1080p BluRay').sourceRank >
+      _internals.parseQuality('Filme 1080p WEB-DL').sourceRank);
+    assert.ok(_internals.parseQuality('Filme 1080p WEB-DL').sourceRank >
+      _internals.parseQuality('Filme 1080p CAMRip').sourceRank);
+    assert.strictEqual(_internals.parseQuality('Filme 2160p').rank, 2160);
+    assert.strictEqual(_internals.parseQuality('Filme 720p').rank, 720);
   });
 
   await test('OPTIONS responde CORS', async () => {
