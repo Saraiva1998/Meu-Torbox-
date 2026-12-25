@@ -159,7 +159,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.6.1',
+    version: '1.6.2',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -481,6 +481,10 @@ function configureHtml() {
 
     <a id="installStremio" class="primary" href="#" aria-disabled="true">Instalar no Stremio →</a>
     <a id="copyManual" class="manual" href="#">Copiar link manualmente</a>
+    <button id="saveConfig" class="test-btn" type="button">
+      💾 Salvar configurações</button>
+    <p id="saveResult" class="hint test-result" role="status"
+       style="text-align:center"></p>
     <a id="resetPrefs" class="manual" href="#">Restaurar opções padrão</a>
     <a id="clearKeys" class="manual" href="#">Apagar chaves salvas</a>
     <p class="hint" style="text-align:center">Suas opções e suas chaves
@@ -841,6 +845,20 @@ function configureHtml() {
       out.textContent = 'Não consegui ler essa URL. Confira se colou o ' +
         'link de instalação completo, terminando em /manifest.json.';
     }
+  });
+
+  $('saveConfig').addEventListener('click', function () {
+    var config = currentConfig();
+    savePrefs(config);
+    saveKeys(config);
+    var now = new Date();
+    var hora = ('0' + now.getHours()).slice(-2) + ':' +
+      ('0' + now.getMinutes()).slice(-2);
+    $('saveResult').textContent = 'Configurações salvas neste navegador às ' +
+      hora + '. Ao reabrir esta página, tudo volta do jeito que está. ' +
+      'Para aplicar opções novas no Nuvio, copie o link acima e troque ' +
+      'o link do addon lá — não precisa desinstalar nem reconfigurar ' +
+      'do zero.';
   });
 
   $('resetPrefs').addEventListener('click', function (event) {

@@ -734,6 +734,7 @@ async function main() {
     assert.ok(html.indexOf('id="resetPrefs"') >= 0);
     assert.ok(html.indexOf('torbox-library-keys') >= 0);
     assert.ok(html.indexOf('id="clearKeys"') >= 0);
+    assert.ok(html.indexOf('id="saveConfig"') >= 0);
     const savePrefs = html.slice(html.indexOf('function savePrefs'),
       html.indexOf('function applyPrefs'));
     assert.ok(savePrefs.indexOf('torboxKey') < 0);
