@@ -128,11 +128,37 @@ function makeFetch(options) {
         }]
       });
     }
+    const extras = [
+      { id: 201, download_type: 'webdl', name: 'Filme Exemplo 2024 Web Dublado',
+        files: [{ id: 211, name: 'Filme.Exemplo.2024.720p.Web.Dublado.mkv',
+                  size: 1000000000 }] },
+      { id: 202, download_type: 'usenet', name: 'Filme Exemplo 2024 Usenet Dublado',
+        files: [{ id: 212, name: 'Filme.Exemplo.2024.480p.Usenet.Dublado.mkv',
+                  size: 600000000 }] }
+    ];
+    if (u.indexOf('/downloads/mylist') >= 0) {
+      if (opts.torboxError || opts.combinedError) return jsonResponse({}, false);
+      const tagged = TORRENTS.map((t) =>
+        Object.assign({}, t, { download_type: 'torrent' }));
+      return jsonResponse({
+        success: true,
+        data: opts.allTypes ? tagged.concat(extras) : tagged
+      });
+    }
     if (u.indexOf('/torrents/mylist') >= 0) {
       if (opts.torboxError) return jsonResponse({}, false);
       return jsonResponse({ success: true, data: TORRENTS });
     }
-    if (u.indexOf('/torrents/requestdl') >= 0) {
+    if (u.indexOf('/webdl/mylist') >= 0) {
+      if (opts.torboxError) return jsonResponse({}, false);
+      return jsonResponse({ success: true, data: [extras[0]] });
+    }
+    if (u.indexOf('/usenet/mylist') >= 0) {
+      if (opts.torboxError) return jsonResponse({}, false);
+      return jsonResponse({ success: true, data: [extras[1]] });
+    }
+    if (u.indexOf('/requestdl') >= 0) {
+      if (opts.requestUrls) opts.requestUrls.push(u);
       const fileId = (u.match(/file_id=(\d+)/) || [])[1];
       return jsonResponse({
         success: true,
@@ -351,7 +377,8 @@ async function main() {
     assert.strictEqual(debug.tituloResolvido, 'Filme Exemplo');
     assert.ok(debug.variantesTentadas.indexOf('Example Movie') >= 0);
     assert.ok(debug.variantesTentadas.indexOf('Titulo Traduzido') >= 0);
-    assert.ok(debug.totalTorrents >= 10);
+    assert.ok(debug.totalDownloads >= 10);
+    assert.ok(debug.totalPorTipo.torrent >= 10);
     assert.ok(debug.totalVideos >= 10);
     const legendado = debug.candidatosProximos.find((c) =>
       c.arquivo.indexOf('Legendado') >= 0);
@@ -385,6 +412,39 @@ async function main() {
     const tmdb = await call(h, '/test/tmdb', 'POST',
       { tmdbKey: 'chave-tmdb-inventada' });
     assert.strictEqual(JSON.parse(tmdb.body).ok, false);
+  });
+
+  await test('todos os arquivos: torrent, web download e usenet', async () => {
+    const requestUrls = [];
+    const h = createHandler({
+      fetchImpl: makeFetch({ allTypes: true, requestUrls })
+    });
+    const res = await call(h, '/' + CONFIG + '/stream/movie/tt1111111.json');
+    const streams = JSON.parse(res.body).streams;
+    assert.strictEqual(streams.length, 6);
+    assert.ok(streams.some((st) => st.title.indexOf('Web') >= 0));
+    assert.ok(streams.some((st) => st.title.indexOf('Usenet') >= 0));
+    assert.ok(requestUrls.some((u) =>
+      u.indexOf('/webdl/requestdl') >= 0 && u.indexOf('web_id=201') >= 0));
+    assert.ok(requestUrls.some((u) =>
+      u.indexOf('/usenet/requestdl') >= 0 && u.indexOf('usenet_id=202') >= 0));
+    assert.ok(requestUrls.some((u) =>
+      u.indexOf('/torrents/requestdl') >= 0 && u.indexOf('torrent_id=') >= 0));
+    const torbox = await call(h, '/test/torbox', 'POST',
+      { torboxKey: 'chave-torbox-inventada' });
+    const body = JSON.parse(torbox.body);
+    assert.strictEqual(body.byType.webdl, 1);
+    assert.strictEqual(body.byType.usenet, 1);
+    assert.ok(body.byType.torrent >= 10);
+  });
+
+  await test('sem lista combinada: fallback por tipo', async () => {
+    const h = createHandler({
+      fetchImpl: makeFetch({ combinedError: true })
+    });
+    const res = await call(h, '/' + CONFIG + '/stream/movie/tt1111111.json');
+    const streams = JSON.parse(res.body).streams;
+    assert.strictEqual(streams.length, 6);
   });
 
   await test('OPTIONS responde CORS', async () => {

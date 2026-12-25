@@ -68,7 +68,8 @@ no TorBox, siga esta ordem:
 
 1. **Teste as chaves.** Abra a página `/configure` do seu domínio da Vercel,
    cole as chaves e toque em **Testar TorBox** e **Testar TMDB**. O teste do
-   TorBox também mostra quantos torrents e arquivos de vídeo ele enxergou na
+   TorBox também mostra quantos itens (torrent, web e usenet) e arquivos de vídeo ele
+   enxergou na
    sua biblioteca — se vier zero, o problema é a chave ou a conta, não o
    título.
 2. **Confira a marcação de áudio.** Com “Somente áudio PT-BR” ligado, só
@@ -119,8 +120,9 @@ node tests/run.js
   episódio errado quando há marcação explícita diferente.
 - Arquivo sem marcação de áudio no nome fica fora enquanto o filtro
   “Somente áudio PT-BR” estiver ligado.
-- Nesta versão lê só os **torrents** da conta (sem web downloads/usenet),
-  até 2.000 torrents por busca e no máximo 20 fontes retornadas.
+- Lê **todos os arquivos da conta**: torrents, web downloads e usenet
+  (lista combinada do TorBox, com reserva para as listas por tipo), até
+  2.000 itens por busca e no máximo 20 fontes retornadas.
 - Não foi testado na sua conta real nem no aparelho — só com testes offline.
   Se algum título seu não aparecer, confira como o arquivo está nomeado no
   TorBox.

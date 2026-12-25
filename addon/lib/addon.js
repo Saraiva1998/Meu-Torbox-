@@ -4,8 +4,9 @@
  * TorBox Library - addon Nuvio/Stremio (servico web, sem dependencias).
  *
  * Escopo: encontra e reproduz SOMENTE arquivos de video que ja estejam na
- * biblioteca TorBox do proprio usuario (GET /torrents/mylist). Nao busca
- * torrents, indexadores, magnets novos nem qualquer fonte externa.
+ * biblioteca TorBox do proprio usuario: torrents, web downloads e
+ * usenet (GET /downloads/mylist). Nao busca torrents, indexadores,
+ * magnets novos nem qualquer fonte externa.
  *
  * Configuracao vai no path: /<config>/manifest.json e
  * /<config>/stream/... , onde <config> e base64url de JSON
@@ -24,6 +25,17 @@ const TMDB_BASE = 'https://api.themoviedb.org/3';
 const PAGE_LIMIT = 100;
 const MAX_PAGES = 20;
 const MAX_STREAMS = 20;
+const DOWNLOAD_TYPES = {
+  torrent: { path: 'torrents', idParam: 'torrent_id', label: 'Torrent' },
+  usenet: { path: 'usenet', idParam: 'usenet_id', label: 'Usenet' },
+  webdl: { path: 'webdl', idParam: 'web_id', label: 'Web' }
+};
+function normalizeDownloadType(raw) {
+  const value = String(raw || 'torrent').toLowerCase();
+  if (value.indexOf('usenet') >= 0) return 'usenet';
+  if (value.indexOf('web') >= 0) return 'webdl';
+  return 'torrent';
+}
 const VIDEO_EXTENSIONS = [
   'mkv', 'mp4', 'avi', 'mov', 'm4v', 'webm', 'ts', 'm2ts', 'wmv',
   'flv', 'mpg', 'mpeg'
@@ -69,10 +81,11 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.1.0',
+    version: '1.2.0',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
-      'biblioteca TorBox, somente com áudio PT-BR por padrão. Não busca ' +
+      'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
+      'com áudio PT-BR por padrão. Não busca ' +
       'torrents novos nem fontes externas.',
     logo: 'https://www.google.com/s2/favicons?domain=torbox.app&sz=128',
     types: ['movie', 'series'],
@@ -260,7 +273,10 @@ function configureHtml() {
       body: JSON.stringify(body)
     }).then(function (r) { return r.json(); }).then(function (data) {
       if (data.ok && kind === 'torbox') {
-        out.textContent = 'TorBox OK: ' + data.torrents + ' torrent(s), ' +
+        var byType = data.byType || {};
+        out.textContent = 'TorBox OK: ' + data.downloads + ' item(ns) (' +
+          (byType.torrent || 0) + ' torrent, ' + (byType.webdl || 0) +
+          ' web, ' + (byType.usenet || 0) + ' usenet), ' +
           data.videoFiles + ' arquivo(s) de vídeo na sua biblioteca.';
       } else if (data.ok) {
         out.textContent = label + ' OK: chave aceita.';
@@ -581,25 +597,37 @@ function fileMatches(candidate, meta, type, season, episode) {
     .included;
 }
 
-function collectCandidates(torrents) {
+function collectCandidates(downloads) {
   const candidates = [];
-  (torrents || []).forEach((torrent) => {
-    if (!torrent) return;
-    const torrentName = String(torrent.name || torrent.title || '');
-    const files = Array.isArray(torrent.files) ? torrent.files : [];
+  (downloads || []).forEach((item) => {
+    if (!item) return;
+    const downloadType = normalizeDownloadType(item.download_type);
+    const sourceName = String(item.name || item.title || '');
+    const files = Array.isArray(item.files) ? item.files : [];
     files.forEach((file) => {
       if (!file) return;
       const fileName = String(file.name || file.short_name || file.path || '');
       candidates.push({
-        torrentId: torrent.id,
+        downloadType,
+        sourceId: item.id,
+        torrentId: item.id, // compatibilidade interna
         fileId: file.id,
-        torrentName,
+        sourceName,
+        torrentName: sourceName, // compatibilidade interna
         fileName: fileName.split('/').pop(),
         size: Number(file.size) || 0
       });
     });
   });
   return candidates;
+}
+
+function countByType(downloads) {
+  const counts = { torrent: 0, usenet: 0, webdl: 0 };
+  (downloads || []).forEach(function (item) {
+    if (item) counts[normalizeDownloadType(item.download_type)]++;
+  });
+  return counts;
 }
 
 // --- HTTP / fluxo de stream ----------------------------------------------------
@@ -695,30 +723,64 @@ async function resolveTmdbByImdb(fetchJson, imdbId, type, apiKey) {
   return { titles: titles, year: yearMatch ? yearMatch[1] : '' };
 }
 
+async function listTorBoxPage(fetchJson, apiKey, path, offset) {
+  const url = TORBOX_BASE + path + '?offset=' + offset +
+    '&limit=' + PAGE_LIMIT + '&files=true';
+  const body = await fetchJson(url, {
+    Accept: 'application/json',
+    Authorization: 'Bearer ' + apiKey
+  });
+  if (body && Array.isArray(body.data)) return body.data;
+  if (Array.isArray(body)) return body;
+  return [];
+}
+
+async function listTorBoxByType(fetchJson, apiKey) {
+  const perType = await Promise.all(
+    Object.keys(DOWNLOAD_TYPES).map(async function (type) {
+      const collected = [];
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const items = await listTorBoxPage(
+          fetchJson, apiKey, '/' + DOWNLOAD_TYPES[type].path + '/mylist',
+          page * PAGE_LIMIT);
+        items.forEach(function (item) {
+          collected.push(Object.assign({}, item, { download_type: type }));
+        });
+        if (items.length < PAGE_LIMIT) break;
+      }
+      return collected;
+    }));
+  return perType[0].concat(perType[1], perType[2]);
+}
+
 async function listTorBox(fetchJson, apiKey) {
-  let collected = [];
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const offset = page * PAGE_LIMIT;
-    const url = TORBOX_BASE + '/torrents/mylist?offset=' + offset +
-      '&limit=' + PAGE_LIMIT;
-    const body = await fetchJson(url, {
-      Accept: 'application/json',
-      Authorization: 'Bearer ' + apiKey
+  // Lista combinada oficial: torrents + usenet + web downloads.
+  try {
+    const collected = [];
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const items = await listTorBoxPage(
+        fetchJson, apiKey, '/downloads/mylist', page * PAGE_LIMIT);
+      collected.push.apply(collected, items);
+      if (items.length < PAGE_LIMIT) break;
+    }
+    const hasFiles = collected.some(function (item) {
+      return item && Array.isArray(item.files);
     });
-    let items = [];
-    if (body && Array.isArray(body.data)) items = body.data;
-    else if (Array.isArray(body)) items = body;
-    collected = collected.concat(items);
-    if (items.length < PAGE_LIMIT) break;
+    if (!collected.length || hasFiles) return collected;
+    // Sem arquivos na resposta combinada: cai para as listas por tipo.
+  } catch (e) {
+    // Conta/versao sem a lista combinada: cai para as listas por tipo.
   }
-  return collected;
+  return listTorBoxByType(fetchJson, apiKey);
 }
 
 async function requestStream(fetchJson, apiKey, candidate) {
   try {
-    const url = TORBOX_BASE + '/torrents/requestdl?token=' +
+    const kind = DOWNLOAD_TYPES[normalizeDownloadType(candidate.downloadType)];
+    const url = TORBOX_BASE + '/' + kind.path + '/requestdl?token=' +
       encodeURIComponent(apiKey) +
-      '&torrent_id=' + encodeURIComponent(String(candidate.torrentId)) +
+      '&' + kind.idParam + '=' +
+      encodeURIComponent(String(candidate.sourceId)) +
       '&file_id=' + encodeURIComponent(String(candidate.fileId));
     const body = await fetchJson(url, { Accept: 'application/json' });
     const cdnUrl = body && typeof body.data === 'string' ? body.data : '';
@@ -727,7 +789,7 @@ async function requestStream(fetchJson, apiKey, candidate) {
     const size = formatSize(candidate.size);
     const audioLabel = candidate.audioScore === 2 ? 'PT-BR'
       : candidate.audioScore === 1 ? 'Dual' : '';
-    const details = [quality.label, audioLabel, size].filter(Boolean);
+    const details = [quality.label, audioLabel, kind.label, size].filter(Boolean);
     return {
       name: ADDON_NAME + ' | ' + quality.label,
       title: ADDON_NAME + '\n' + details.join(' • ') + '\n' + candidate.fileName,
@@ -765,11 +827,11 @@ async function analyze(fetchImpl, config, type, videoId) {
   }
 
   const meta = await resolveTmdbByImdb(fetchJson, imdbId, type, config.tmdbKey);
-  const torrents = await listTorBox(fetchJson, config.torboxKey);
-  const candidates = collectCandidates(torrents);
+  const downloads = await listTorBox(fetchJson, config.torboxKey);
+  const candidates = collectCandidates(downloads);
   const evaluated = candidates
     .filter(function (candidate) {
-      return candidate.torrentId !== undefined && candidate.torrentId !== null &&
+      return candidate.sourceId !== undefined && candidate.sourceId !== null &&
         candidate.fileId !== undefined && candidate.fileId !== null;
     })
     .map(function (candidate) {
@@ -791,7 +853,9 @@ async function analyze(fetchImpl, config, type, videoId) {
     meta: meta,
     type: type,
     videoId: videoId,
-    totalTorrents: torrents.length,
+    totalDownloads: downloads.length,
+    totalTorrents: downloads.length,
+    byType: countByType(downloads),
     totalFiles: candidates.length,
     totalVideos: candidates.filter(function (c) {
       return isVideoFile(c.fileName);
@@ -824,13 +888,15 @@ async function debugStream(fetchImpl, config, type, videoId) {
     ano: result.meta.year || null,
     variantesTentadas: result.meta.titles,
     filtroSomentePtBrAudio: !!config.onlyPtBrAudio,
-    totalTorrents: result.totalTorrents,
+    totalDownloads: result.totalDownloads,
+    totalPorTipo: result.byType,
     totalArquivos: result.totalFiles,
     totalVideos: result.totalVideos,
     candidatosProximos: result.near.map(function (c) {
       return {
         arquivo: c.fileName,
-        torrent: c.torrentName,
+        origem: DOWNLOAD_TYPES[normalizeDownloadType(c.downloadType)].label,
+        download: c.sourceName,
         audioPtBr: audioLabel(c.audioScore),
         incluido: c.included,
         motivos: c.included ? ['incluído'] : c.reasons
@@ -851,11 +917,13 @@ async function debugStream(fetchImpl, config, type, videoId) {
 
 async function testTorbox(fetchImpl, apiKey) {
   const fetchJson = makeFetchJson(fetchImpl);
-  const torrents = await listTorBox(fetchJson, apiKey);
-  const candidates = collectCandidates(torrents);
+  const downloads = await listTorBox(fetchJson, apiKey);
+  const candidates = collectCandidates(downloads);
   return {
     ok: true,
-    torrents: torrents.length,
+    downloads: downloads.length,
+    torrents: downloads.length, // compatibilidade com a pagina antiga
+    byType: countByType(downloads),
     videoFiles: candidates.filter(function (c) {
       return isVideoFile(c.fileName);
     }).length
