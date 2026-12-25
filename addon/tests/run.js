@@ -140,10 +140,17 @@ function makeFetch(options) {
       if (opts.torboxError || opts.combinedError) return jsonResponse({}, false);
       const tagged = TORRENTS.map((t) =>
         Object.assign({}, t, { download_type: 'torrent' }));
-      return jsonResponse({
-        success: true,
-        data: opts.allTypes ? tagged.concat(extras) : tagged
-      });
+      let data = opts.allTypes ? tagged.concat(extras) : tagged;
+      if (opts.camExtra) {
+        data = data.concat([{
+          id: 301, download_type: 'torrent',
+          name: 'Filme Exemplo 2024 1080p CAMRip Dublado',
+          files: [{ id: 311,
+                    name: 'Filme.Exemplo.2024.1080p.CAMRip.Dublado.mkv',
+                    size: 3000000000 }]
+        }]);
+      }
+      return jsonResponse({ success: true, data });
     }
     if (u.indexOf('/torrents/mylist') >= 0) {
       if (opts.torboxError) return jsonResponse({}, false);
@@ -483,6 +490,185 @@ async function main() {
       _internals.parseQuality('Filme 1080p CAMRip').sourceRank);
     assert.strictEqual(_internals.parseQuality('Filme 2160p').rank, 2160);
     assert.strictEqual(_internals.parseQuality('Filme 720p').rank, 720);
+  });
+
+  const baseConfig = {
+    torboxKey: 'chave-torbox-inventada',
+    tmdbKey: 'chave-tmdb-inventada'
+  };
+  function configWith(overrides) {
+    return encodeConfig(Object.assign({}, baseConfig, overrides));
+  }
+  async function streamsFor(config, fetchOptions) {
+    const h = createHandler({ fetchImpl: makeFetch(fetchOptions) });
+    const res = await call(h, '/' + config + '/stream/movie/tt1111111.json');
+    assert.strictEqual(res.status, 200);
+    return JSON.parse(res.body).streams;
+  }
+  function rawConfig(payload) {
+    return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64')
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  await test('config nova: roundtrip completo das opcoes', async () => {
+    const decoded = decodeConfig(configWith({
+      onlyPtBrAudio: false,
+      sortBy: 'audio',
+      minQuality: 720,
+      maxQuality: 1080,
+      sources: { torrent: true, webdl: false, usenet: true },
+      excludeCam: true,
+      maxStreams: 7,
+      strictYear: true
+    }));
+    assert.strictEqual(decoded.onlyPtBrAudio, false);
+    assert.strictEqual(decoded.sortBy, 'audio');
+    assert.strictEqual(decoded.minQuality, 720);
+    assert.strictEqual(decoded.maxQuality, 1080);
+    assert.deepStrictEqual(decoded.sources,
+      { torrent: true, webdl: false, usenet: true });
+    assert.strictEqual(decoded.excludeCam, true);
+    assert.strictEqual(decoded.maxStreams, 7);
+    assert.strictEqual(decoded.strictYear, true);
+  });
+
+  await test('config antiga: so chaves e filtro, resto usa padroes', async () => {
+    const antiga = rawConfig(Object.assign({}, baseConfig,
+      { onlyPtBrAudio: false }));
+    const decoded = decodeConfig(antiga);
+    assert.strictEqual(decoded.onlyPtBrAudio, false);
+    assert.strictEqual(decoded.sortBy, 'quality');
+    assert.strictEqual(decoded.minQuality, 0);
+    assert.strictEqual(decoded.maxQuality, 0);
+    assert.deepStrictEqual(decoded.sources,
+      { torrent: true, webdl: true, usenet: true });
+    assert.strictEqual(decoded.excludeCam, false);
+    assert.strictEqual(decoded.maxStreams, 20);
+    assert.strictEqual(decoded.strictYear, false);
+    // e continua funcionando no fluxo de stream
+    const streams = await streamsFor(antiga);
+    assert.strictEqual(streams.length, 6);
+  });
+
+  await test('config invalida: valores fora do permitido viram padrao', async () => {
+    const decoded = decodeConfig(rawConfig(Object.assign({}, baseConfig, {
+      sortBy: 'lixo',
+      minQuality: 999,
+      maxQuality: 123,
+      sources: { torrent: false, webdl: false, usenet: false },
+      maxStreams: 999
+    })));
+    assert.strictEqual(decoded.sortBy, 'quality');
+    assert.strictEqual(decoded.minQuality, 0);
+    assert.strictEqual(decoded.maxQuality, 0);
+    assert.deepStrictEqual(decoded.sources,
+      { torrent: true, webdl: true, usenet: true });
+    assert.strictEqual(decoded.maxStreams, 30);
+    const conflito = decodeConfig(rawConfig(Object.assign({}, baseConfig, {
+      minQuality: 2160, maxQuality: 720, maxStreams: 0
+    })));
+    assert.strictEqual(conflito.minQuality, 2160);
+    assert.strictEqual(conflito.maxQuality, 0);
+    assert.strictEqual(conflito.maxStreams, 1);
+  });
+
+  await test('minQuality 1080: 720p fica fora', async () => {
+    const streams = await streamsFor(configWith({ minQuality: 1080 }));
+    assert.strictEqual(streams.length, 3);
+    assert.ok(streams.every((st) => st.name.indexOf('720p') < 0));
+  });
+
+  await test('maxQuality 1080: 2160p fica fora', async () => {
+    const streams = await streamsFor(configWith({ maxQuality: 1080 }));
+    assert.strictEqual(streams.length, 3);
+    assert.ok(streams.every((st) => st.name.indexOf('2160p') < 0));
+  });
+
+  await test('excludeCam: CAMRip fora so quando ligado', async () => {
+    const comCam = await streamsFor(configWith({}), { camExtra: true });
+    assert.ok(comCam.some((st) =>
+      st.behaviorHints.filename.indexOf('CAMRip') >= 0));
+    const semCam = await streamsFor(
+      configWith({ excludeCam: true }), { camExtra: true });
+    assert.ok(!semCam.some((st) =>
+      st.behaviorHints.filename.indexOf('CAMRip') >= 0));
+    assert.strictEqual(semCam.length, comCam.length - 1);
+  });
+
+  await test('sources so web: torrent e usenet fora', async () => {
+    const streams = await streamsFor(
+      configWith({ sources: { torrent: false, webdl: true, usenet: false } }),
+      { allTypes: true });
+    assert.strictEqual(streams.length, 1);
+    assert.ok(streams[0].title.indexOf('Web') >= 0);
+  });
+
+  await test('strictYear: arquivo sem ano fica fora', async () => {
+    const streams = await streamsFor(configWith({ strictYear: true }));
+    assert.strictEqual(streams.length, 3);
+    assert.ok(!streams.some((st) =>
+      st.behaviorHints.filename === 'Filme.Exemplo.720p.Dublado.mkv'));
+  });
+
+  await test('sortBy audio: dublado explicito antes do dual 2160p', async () => {
+    const streams = await streamsFor(configWith({ sortBy: 'audio' }));
+    assert.ok(streams[0].behaviorHints.filename.indexOf('1080p.Dublado') >= 0);
+    const dualAt = streams.findIndex((st) =>
+      st.behaviorHints.filename.indexOf('Dual') >= 0);
+    assert.ok(dualAt > 0);
+  });
+
+  await test('sortBy size: maior arquivo primeiro', async () => {
+    const streams = await streamsFor(configWith({ sortBy: 'size' }));
+    const sizes = streams.map((st) => st.behaviorHints.videoSize);
+    assert.deepStrictEqual(sizes, sizes.slice().sort((a, b) => b - a));
+    assert.strictEqual(sizes[0], 8000000000);
+  });
+
+  await test('maxStreams limita a quantidade de fontes', async () => {
+    const streams = await streamsFor(configWith({ maxStreams: 2 }));
+    assert.strictEqual(streams.length, 2);
+  });
+
+  await test('debug mostra config aplicada sem chaves', async () => {
+    const config = configWith({ minQuality: 1080, sortBy: 'size' });
+    const res = await call(handler,
+      '/' + config + '/debug/stream/movie/tt1111111.json');
+    const debug = JSON.parse(res.body);
+    assert.strictEqual(debug.configAplicada.minQuality, 1080);
+    assert.strictEqual(debug.configAplicada.sortBy, 'size');
+    assert.ok(res.body.indexOf('chave-torbox-inventada') < 0);
+    const abaixo = debug.candidatosProximos.find((c) =>
+      c.arquivo.indexOf('720p.Dublado') >= 0);
+    assert.ok(abaixo);
+    assert.strictEqual(abaixo.incluido, false);
+    assert.ok(abaixo.motivos.join(' ').indexOf('abaixo do mínimo') >= 0);
+  });
+
+  await test('configure profissional: secoes e novos campos', async () => {
+    const res = await call(handler, '/configure');
+    const html = res.body;
+    ['Conta e chaves', 'Áudio e qualidade', 'Biblioteca', 'Resultados',
+     'Gerar instalação'].forEach((section) => {
+      assert.ok(html.indexOf(section) >= 0, section);
+    });
+    ['torboxKey', 'tmdbKey', 'onlyPtBrAudio', 'sortBy', 'minQuality',
+     'maxQuality', 'sourceTorrent', 'sourceWebdl', 'sourceUsenet',
+     'excludeCam', 'strictYear', 'maxStreams', 'testTorbox', 'testTmdb',
+     'testResult', 'generate', 'result', 'installUrl', 'copy',
+     'installStremio', 'importUrl', 'importConfig', 'formError',
+     'toggleTorboxKey', 'toggleTmdbKey'].forEach((id) => {
+      assert.ok(html.indexOf('id="' + id + '"') >= 0, id);
+    });
+    assert.ok(/id="onlyPtBrAudio"[^>]*checked/.test(html));
+    assert.ok(/id="sourceTorrent"[^>]*checked/.test(html));
+    assert.ok(/id="maxStreams"[^>]*value="20"/.test(html));
+    assert.ok(html.indexOf('Instalar no Stremio') >= 0);
+    assert.ok(html.indexOf('stremio://') >= 0);
+    assert.ok(html.indexOf('https://torbox.app') >= 0);
+    assert.ok(html.indexOf('themoviedb.org/settings/api') >= 0);
+    assert.ok(html.indexOf('localStorage') < 0);
+    assert.ok(html.indexOf('alert(') < 0);
   });
 
   await test('OPTIONS responde CORS', async () => {

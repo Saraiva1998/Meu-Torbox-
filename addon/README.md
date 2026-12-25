@@ -39,20 +39,71 @@ para tocar no app.
 
 ## Configurar e instalar no Nuvio
 
-Na página `/configure`:
+A página `/configure` é dividida em seções. Nenhuma opção fica salva no
+servidor: tudo vai codificado na URL de instalação gerada no final.
+
+### Conta e chaves
 
 1. Cole sua **chave de API do TorBox** (fica nas configurações da sua conta
-   em torbox.app).
-2. Cole sua **chave de API do TMDB v3** (fica em themoviedb.org, em
-   Configurações → API). Ela serve para descobrir o título/ano a partir do
-   ID que o Nuvio envia.
-3. Deixe **“Somente áudio PT-BR”** ligado, se quiser só dublado/dual.
-4. Toque em **Gerar URL de instalação** e depois em **Copiar URL**.
-5. No Nuvio: **Settings → Content & Discovery → Addons**, cole a URL copiada
-   (ela termina em `/manifest.json`) e confirme.
+   em [torbox.app](https://torbox.app)) e toque em **Testar TorBox** — o
+   teste mostra quantos itens (torrent, web e usenet) e arquivos de vídeo
+   ele enxergou na sua biblioteca.
+2. Cole sua **chave de API do TMDB v3** (fica em
+   [themoviedb.org, em Configurações → API](https://www.themoviedb.org/settings/api))
+   e toque em **Testar TMDB**. Ela serve para descobrir o título/ano a
+   partir do ID que o Nuvio envia.
+3. Os botões **Mostrar/Ocultar** ao lado de cada chave ajudam a conferir se
+   a colagem veio inteira.
+4. **Já tem uma URL de instalação?** Cole ela no campo de importação, no
+   topo da seção, e toque em **Importar configuração**: todos os campos são
+   preenchidos de volta, decodificando a URL só no seu aparelho — nada é
+   enviado para o servidor. É o jeito de ajustar uma opção sem redigitar as
+   chaves.
+
+### Áudio e qualidade
+
+- **Somente áudio PT-BR** (ligado por padrão): só arquivos cujo nome indique
+  dublado, PT-BR, português ou dual. Só legendado ou sem marcação fica fora.
+- **Qualidade mínima** (sem mínimo, 480p, 720p, 1080p ou 2160p): arquivos
+  abaixo da resolução escolhida — ou sem resolução no nome — ficam de fora.
+- **Qualidade máxima** (sem limite, até 720p, 1080p ou 2160p): útil para
+  economizar internet ou se o aparelho não roda 4K bem. A mínima não pode
+  ser maior que a máxima.
+- **Excluir CAM/TS** (desligado por padrão): esconde gravações de cinema
+  (CAMRip, HDCAM, TS, telesync), mesmo com resolução alta no nome.
+
+### Biblioteca
+
+- **Torrents**, **Web downloads** e **Usenet** (todos ligados por padrão):
+  de quais partes da sua conta o addon pode puxar arquivos. Pelo menos uma
+  precisa ficar ligada.
+- **Ano rigoroso — filmes** (desligado por padrão): exige o ano exato do
+  filme no nome do arquivo. Reduz nomes errados e remakes, mas pode
+  esconder arquivos sem ano no nome.
+
+### Resultados
+
+- **Ordenar fontes por**: *Melhor qualidade primeiro* (padrão; resolução e
+  fonte, Remux/BluRay/WEB antes de CAM), *Áudio PT-BR primeiro* (dublado
+  explícito antes do dual, depois qualidade) ou *Maior arquivo primeiro*
+  (depois qualidade).
+- **Máximo de fontes por título**: de 1 a 30, padrão 20.
+
+### Gerar instalação
+
+1. Toque em **Gerar URL de instalação**. Se faltar alguma chave, se todas
+   as origens estiverem desligadas ou se as qualidades se contradisserem, a
+   página mostra o erro na hora, sem gerar URL quebrada.
+2. Toque em **Copiar URL** e cole no Nuvio em
+   **Settings → Content & Discovery → Addons** (a URL termina em
+   `/manifest.json`). Ou toque em **Instalar no Stremio**, se ele estiver
+   instalado no aparelho.
+3. Mudou de ideia sobre alguma opção? Importe a URL atual, ajuste e gere
+   uma URL nova — e troque a antiga no Nuvio. URLs geradas antes destas
+   opções continuam funcionando, com os padrões acima.
 
 Depois é só abrir um filme ou episódio que já esteja na sua biblioteca do
-TorBox com nome marcado como dublado/PT-BR — ele aparece na lista de fontes.
+TorBox — ele aparece na lista de fontes.
 
 > ⚠️ **Privacidade:** a URL de instalação gerada contém suas chaves
 > **codificadas** (base64), o que **não é criptografia**. Quem tiver essa URL
@@ -86,7 +137,8 @@ no TorBox, siga esta ordem:
    original e traduções), quantos arquivos foram varridos, os candidatos
    mais próximos com o **motivo de exclusão** de cada um (áudio sem marcação
    PT-BR, episódio diferente, título não casou, ano diferente) e quais
-   fontes seriam retornadas. ⚠️ Essa URL de diagnóstico também contém suas
+   fontes seriam retornadas e a **configuração aplicada** (sem as chaves).
+   ⚠️ Essa URL de diagnóstico também contém suas
    chaves codificadas — trate como secreta, igual à URL de instalação.
 4. **Confira o nome do arquivo no TorBox.** O addon reconhece o título em
    português, inglês ou original, com ou sem ano no nome (ano igual sobe no
@@ -122,7 +174,10 @@ node tests/run.js
   “Somente áudio PT-BR” estiver ligado.
 - Lê **todos os arquivos da conta**: torrents, web downloads e usenet
   (lista combinada do TorBox, com reserva para as listas por tipo), até
-  2.000 itens por busca e no máximo 20 fontes retornadas.
+  2.000 itens por busca. Origens, qualidade mínima/máxima, exclusão de
+  CAM/TS, ano rigoroso, ordenação e máximo de fontes (1 a 30, padrão 20)
+  são configuráveis na página `/configure` e valem a partir da URL gerada;
+  URLs antigas, sem essas opções, usam os padrões.
 - Não foi testado na sua conta real nem no aparelho — só com testes offline.
   Se algum título seu não aparecer, confira como o arquivo está nomeado no
   TorBox.
