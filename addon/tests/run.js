@@ -869,6 +869,23 @@ async function main() {
       { audioMode: 'dubbed', includeUnmarkedAudio: true }).included, true);
   });
 
+  await test('sem PT-BR, multi-audio vem antes mesmo com qualidade menor', async () => {
+    const multi720 = { audioTier: 1, audioScore: 1, qualityRank: 720,
+      sourceRank: 3, size: 100, yearScore: 1, titleScore: 3 };
+    const semMarcacao4k = { audioTier: 0, audioScore: 0, qualityRank: 2160,
+      sourceRank: 5, size: 900, yearScore: 1, titleScore: 3 };
+    const dual480 = { audioTier: 2, audioScore: 1, qualityRank: 480,
+      sourceRank: 2, size: 50, yearScore: 1, titleScore: 3 };
+    const sorted = [semMarcacao4k, multi720, dual480]
+      .sort(function (a, b) { return _internals.sortMatches(a, b, 'quality'); });
+    assert.strictEqual(sorted[0], dual480);
+    assert.strictEqual(sorted[1], multi720);
+    assert.strictEqual(sorted[2], semMarcacao4k);
+    assert.strictEqual(_internals.audioTier('Filme.MULTi.1080p.mkv'), 1);
+    assert.strictEqual(_internals.audioTier('Filme.Dual.1080p.mkv'), 2);
+    assert.strictEqual(_internals.audioTier('Filme.Dublado.1080p.mkv'), 3);
+  });
+
   await test('cache: segunda busca reaproveita TMDB e lista TorBox', async () => {
     let listCalls = 0;
     let findCalls = 0;

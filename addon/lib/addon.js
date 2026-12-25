@@ -159,7 +159,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.6.2',
+    version: '1.6.3',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -987,6 +987,16 @@ function audioPtBrScore(text) {
   return 0;
 }
 
+function audioTier(text) {
+  const s = ' ' + stripAccents(text).toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ') + ' ';
+  if (audioPtBrScore(text) === 2) return 3;
+  if (s.indexOf(' dual ') >= 0) return 2;
+  if (s.indexOf(' multi ') >= 0 || s.indexOf(' multiaudio ') >= 0 ||
+      s.indexOf(' multi audio ') >= 0) return 1;
+  return 0;
+}
+
 function episodeMatches(text, season, episode) {
   const s = String(text || '').toLowerCase();
   const seasonNum = parseInt(season, 10);
@@ -1147,6 +1157,7 @@ function evaluateCandidate(candidate, meta, type, season, episode, options) {
   candidate.titleScore = title.score;
   candidate.matchedTitle = title.matchedTitle;
   candidate.audioScore = audioPtBrScore(combined);
+  candidate.audioTier = audioTier(combined);
   const quality = parseQuality(combined);
   candidate.qualityRank = quality.rank;
   candidate.sourceRank = quality.sourceRank;
@@ -1548,19 +1559,28 @@ function sortMatches(a, b, sortBy) {
     }
     return 0;
   };
+  const tier = function (c) {
+    return typeof c.audioTier === 'number' ? c.audioTier
+      : c.audioScore === 2 ? 3 : c.audioScore === 1 ? 2 : 0;
+  };
+  const group = function (c) {
+    const t = tier(c);
+    return t >= 2 ? 2 : t;
+  };
   if (sortBy === 'audio') {
-    if (b.audioScore !== a.audioScore) return b.audioScore - a.audioScore;
+    if (tier(b) !== tier(a)) return tier(b) - tier(a);
     const q = byQuality();
     if (q) return q;
   } else if (sortBy === 'size') {
     if (b.size !== a.size) return b.size - a.size;
     const q = byQuality();
     if (q) return q;
-    if (b.audioScore !== a.audioScore) return b.audioScore - a.audioScore;
+    if (tier(b) !== tier(a)) return tier(b) - tier(a);
   } else {
+    if (group(b) !== group(a)) return group(b) - group(a);
     const q = byQuality();
     if (q) return q;
-    if (b.audioScore !== a.audioScore) return b.audioScore - a.audioScore;
+    if (tier(b) !== tier(a)) return tier(b) - tier(a);
     if (b.size !== a.size) return b.size - a.size;
   }
   if (b.size !== a.size) return b.size - a.size;
@@ -1948,6 +1968,7 @@ module.exports = {
     parseQuality,
     formatSize,
     audioPtBrScore,
+    audioTier,
     episodeMatches,
     collectCandidates,
     parseStreamDetails,
