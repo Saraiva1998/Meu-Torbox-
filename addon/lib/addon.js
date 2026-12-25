@@ -10,9 +10,10 @@
  *
  * Configuracao vai no path: /<config>/manifest.json e
  * /<config>/stream/... , onde <config> e base64url de JSON
- * {torboxKey, tmdbKey, onlyPtBrAudio, sortBy, minQuality, maxQuality,
- * sources, excludeCam, maxStreams, strictYear}. URLs antigas, so com as
- * chaves e onlyPtBrAudio, continuam valendo (o resto usa os padroes).
+ * {torboxKey, tmdbKey, qualities, includeCam, audioMode, fallback,
+ * sources, sortBy, maxStreams, strictYear, showSize}. URLs antigas
+ * (onlyPtBrAudio, minQuality/maxQuality, excludeCam) continuam valendo:
+ * sao convertidas para as opcoes novas no decode.
  * Isso NAO e criptografia: quem tiver
  * a URL configurada tem acesso as chaves codificadas. Nunca compartilhe.
  * As chaves nunca sao logadas aqui.
@@ -48,17 +49,51 @@ const VIDEO_EXTENSIONS = [
 
 // Opcoes alem das chaves, com padroes. Qualquer valor invalido ou ausente
 // (URLs antigas) volta para o padrao, sem quebrar a instalacao existente.
+const QUALITY_BUCKETS = [2160, 1080, 720, 480];
+
 function normalizeOptions(raw) {
   const input = (raw && typeof raw === 'object') ? raw : {};
   const sortBy = ['quality', 'audio', 'size'].indexOf(input.sortBy) >= 0
     ? input.sortBy : 'quality';
-  function qualityOption(value, allowed) {
-    const n = parseInt(value, 10);
-    return allowed.indexOf(n) >= 0 ? n : 0;
+
+  // Qualidades selecionadas (chips). Retrocompat: minQuality/maxQuality
+  // antigos viram a faixa de chips entre o minimo e o maximo.
+  let qualities;
+  if (Array.isArray(input.qualities)) {
+    qualities = QUALITY_BUCKETS.filter(function (q) {
+      return input.qualities.some(function (v) { return parseInt(v, 10) === q; });
+    });
+    if (!qualities.length) qualities = QUALITY_BUCKETS.slice();
+  } else {
+    const minQ = parseInt(input.minQuality, 10) || 0;
+    let maxQ = parseInt(input.maxQuality, 10) || 0;
+    if (maxQ > 0 && minQ > maxQ) maxQ = 0;
+    qualities = QUALITY_BUCKETS.filter(function (q) {
+      return q >= minQ && (maxQ === 0 || q <= maxQ);
+    });
+    if (!qualities.length) qualities = QUALITY_BUCKETS.slice();
   }
-  const minQuality = qualityOption(input.minQuality, [0, 480, 720, 1080, 2160]);
-  let maxQuality = qualityOption(input.maxQuality, [0, 720, 1080, 2160]);
-  if (maxQuality > 0 && minQuality > maxQuality) maxQuality = 0;
+
+  // CAM/TS: pagina nova vem desmarcado (includeCam=false explicito), mas
+  // URL antiga sem includeCam/excludeCam mantem CAM permitido, como antes.
+  let includeCam;
+  if (typeof input.includeCam === 'boolean') includeCam = input.includeCam;
+  else if (typeof input.excludeCam === 'boolean') includeCam = !input.excludeCam;
+  else includeCam = true;
+
+  // Audio: dubbed = somente PT-BR; both = dublado+legendado;
+  // subtitled = sem filtro PT-BR. Retrocompat: onlyPtBrAudio.
+  let audioMode;
+  if (['dubbed', 'both', 'subtitled'].indexOf(input.audioMode) >= 0) {
+    audioMode = input.audioMode;
+  } else if (input.onlyPtBrAudio === false) {
+    audioMode = 'both';
+  } else {
+    audioMode = 'dubbed';
+  }
+  const fallback = typeof input.fallback === 'boolean'
+    ? input.fallback : false;
+
   const rawSources = (input.sources && typeof input.sources === 'object')
     ? input.sources : {};
   const sources = {
@@ -73,14 +108,19 @@ function normalizeOptions(raw) {
   if (!isFinite(maxStreams)) maxStreams = MAX_STREAMS;
   maxStreams = Math.min(30, Math.max(1, maxStreams));
   return {
-    onlyPtBrAudio: input.onlyPtBrAudio !== false,
+    qualities,
+    includeCam,
+    audioMode,
+    fallback,
+    onlyPtBrAudio: audioMode === 'dubbed', // derivado, compatibilidade
+    excludeCam: !includeCam, // derivado, compatibilidade
+    minQuality: Math.min.apply(null, qualities), // derivado
+    maxQuality: Math.max.apply(null, qualities), // derivado
     sortBy,
-    minQuality,
-    maxQuality,
     sources,
-    excludeCam: input.excludeCam === true,
     maxStreams,
-    strictYear: input.strictYear === true
+    strictYear: input.strictYear === true,
+    showSize: input.showSize !== false
   };
 }
 
@@ -117,7 +157,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.4.0',
+    version: '1.5.0',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -143,300 +183,303 @@ function configureHtml() {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Configurar ${ADDON_NAME}</title>
-<meta name="theme-color" content="#050d08">
+<title>Configurar TorBox Library</title>
+<meta name="theme-color" content="#0b0f14">
 <link rel="icon" href="https://torbox.app/brand-kit/torbox-symbol.svg">
 <style>
-  :root {
-    --bg: #050d08; --surface: #0a1710; --surface-2: #0e2016;
-    --border: #24503a; --text: #f2f7f3; --muted: #b9ccbd;
-    --green: #00e676; --green-2: #00c853; --teal: #00bfa5;
-    --danger: #ffb4a2;
+  :root{
+    --bg:#0b0f14; --card:#121a22; --card2:#0f161e; --border:#1e2a36;
+    --text:#f5f7fa; --muted:#9fb0c0; --orange:#ff7a1a; --orange2:#ff3d00;
+    --orange-soft:rgba(255,122,26,.16);
   }
-  * { box-sizing: border-box; }
-  body {
-    font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
-    margin: 0; padding: 28px 16px 40px; color: var(--text);
-    background:
-      radial-gradient(560px 320px at 85% -60px, rgba(0,191,165,.28), transparent 65%),
-      radial-gradient(640px 380px at -10% 0, rgba(0,230,118,.20), transparent 60%),
-      linear-gradient(160deg, #07130c 0%, var(--bg) 55%, #04140f 100%);
-    background-color: var(--bg); min-height: 100vh;
-  }
-  body::before {
-    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .35;
-    background-image: radial-gradient(rgba(0,230,118,.16) 1px, transparent 1.4px);
-    background-size: 22px 22px;
-    mask-image: linear-gradient(180deg, #000 0%, transparent 55%);
-    -webkit-mask-image: linear-gradient(180deg, #000 0%, transparent 55%);
-  }
-  main {
-    position: relative; max-width: 560px; margin: 0 auto;
-    background: linear-gradient(180deg, rgba(20,44,30,.92), rgba(10,23,16,.96));
-    border: 1px solid var(--border); border-radius: 22px;
-    padding: 26px 22px 28px;
-    box-shadow: 0 24px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.05);
-  }
-  .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
-  .brand img { width: 48px; height: 48px; flex: 0 0 auto; }
-  h1 { font-size: 26px; line-height: 1.1; margin: 0; letter-spacing: -.02em; }
-  h1 .accent { color: var(--green); }
-  .badge {
-    display: inline-block; margin-top: 8px; padding: 4px 10px;
-    font-size: 12px; font-weight: 700; letter-spacing: .04em;
-    text-transform: uppercase; color: #8ff5bd;
-    background: rgba(0,230,118,.10); border: 1px solid rgba(0,230,118,.35);
-    border-radius: 999px;
-  }
-  p { line-height: 1.55; color: var(--muted); }
-  fieldset {
-    border: 1px solid var(--border); border-radius: 16px;
-    margin: 22px 0 0; padding: 6px 16px 18px; background: rgba(7,19,12,.45);
-  }
-  legend {
-    padding: 0 8px; font-size: 13px; font-weight: 800;
-    letter-spacing: .06em; text-transform: uppercase; color: #8ff5bd;
-  }
-  label.field { display: block; margin: 16px 0 7px; font-weight: 700; }
-  input[type="password"], input[type="text"], input[type="number"], select {
-    width: 100%; padding: 13px 14px; font-size: 16px; border-radius: 12px;
-    border: 1px solid var(--border); background: #07130c; color: var(--text);
-    outline: none; transition: border-color .15s, box-shadow .15s;
-  }
-  select { appearance: auto; }
-  input:focus, select:focus, button:focus-visible, a:focus-visible {
-    border-color: var(--green);
-    box-shadow: 0 0 0 3px rgba(0,230,118,.28);
-    outline: 2px solid rgba(0,230,118,.55); outline-offset: 1px;
-  }
-  input::placeholder { color: #7e937f; }
-  .key-row { display: flex; gap: 8px; }
-  .key-row input { flex: 1 1 auto; min-width: 0; }
-  .key-row button {
-    width: auto; flex: 0 0 auto; margin-top: 0; padding: 0 16px;
-    font-size: 14px;
-  }
-  .toggle {
-    display: flex; align-items: flex-start; gap: 12px; margin-top: 16px;
-    padding: 14px; border: 1px solid var(--border); border-radius: 14px;
-    background: var(--surface-2); font-weight: 700; cursor: pointer;
-  }
-  .toggle input {
-    width: 24px; height: 24px; flex: 0 0 auto; margin-top: 1px;
-    accent-color: var(--green-2);
-  }
-  .toggle small {
-    display: block; margin-top: 3px; font-weight: 400;
-    color: var(--muted); line-height: 1.45;
-  }
-  button, a.button {
-    display: block; width: 100%; padding: 15px; margin-top: 14px;
-    font-size: 16px; font-weight: 800; text-align: center;
-    text-decoration: none; border: 0; border-radius: 12px; cursor: pointer;
-    background: linear-gradient(90deg, var(--green), var(--teal));
-    color: #03130a; box-shadow: 0 10px 26px rgba(0,230,118,.25);
-    transition: transform .1s, filter .15s;
-  }
-  button:active, a.button:active { transform: translateY(1px); filter: brightness(1.05); }
-  button.secondary, a.button.secondary {
-    background: transparent; color: #c9f7da;
-    border: 1px solid rgba(0,230,118,.45); box-shadow: none;
-  }
-  .warn {
-    background: rgba(255,176,0,.08); border: 1px solid rgba(255,176,0,.4);
-    color: #f5d79a; padding: 13px 14px; border-radius: 14px;
-  }
-  .error {
-    display: none; background: rgba(255,90,60,.10);
-    border: 1px solid rgba(255,120,90,.55); color: var(--danger);
-    padding: 12px 14px; border-radius: 14px; font-weight: 600;
-  }
-  #result { display: none; }
-  #installUrl { word-break: break-all; }
-  .hint { font-size: 14px; margin-top: 7px; }
-  .hint a { color: var(--green); }
-  #testResult, #importResult, #copyFeedback {
-    min-height: 1.4em; color: #c9f7da; font-weight: 600;
-  }
-  footer {
-    margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border);
-    font-size: 13px; color: #93ab98; line-height: 1.5;
-  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 16px 44px;background:
+    radial-gradient(640px 340px at 90% -80px,rgba(255,122,26,.20),transparent 65%),
+    radial-gradient(560px 320px at -10% 0,rgba(255,61,0,.12),transparent 60%),
+    var(--bg);color:var(--text);
+    font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:620px;margin:0 auto}
+  .eyebrow{display:flex;align-items:center;gap:10px;color:var(--orange);
+    font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+  .eyebrow::before{content:"";width:26px;height:2px;background:var(--orange);border-radius:2px}
+  .brand{display:flex;align-items:center;gap:14px;margin-top:14px}
+  .brand img{width:46px;height:46px}
+  h1{font-size:34px;line-height:1.08;margin:0;letter-spacing:-.02em}
+  h1 .accent{color:var(--orange)}
+  .subtitle{color:var(--muted);line-height:1.55;margin:12px 0 0}
+  .info-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .info-chip{padding:7px 12px;border:1px solid var(--border);border-radius:999px;
+    background:var(--card);color:#d7e2ec;font-size:13px;font-weight:600}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:20px;
+    padding:22px;margin-top:18px;box-shadow:0 18px 44px rgba(0,0,0,.35)}
+  .card h2{font-size:21px;margin:0}
+  .card-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+  .counter{color:var(--orange);font-weight:800;font-size:14px;white-space:nowrap}
+  .section-title{font-size:16px;font-weight:800;margin:24px 0 4px;
+    display:flex;align-items:center;gap:8px}
+  .section-title .ico{color:var(--orange)}
+  .hint{color:var(--muted);font-size:14px;line-height:1.5;margin:6px 0 0}
+  .hint a{color:var(--orange)}
+  label{display:block;margin:18px 0 7px;font-weight:700}
+  input[type=password],input[type=text],input[type=number],select{
+    width:100%;padding:13px 14px;font-size:16px;border-radius:14px;
+    border:1px solid var(--border);background:var(--card2);color:var(--text);outline:none}
+  input:focus,select:focus{border-color:var(--orange);
+    box-shadow:0 0 0 3px rgba(255,122,26,.22)}
+  input::placeholder{color:#64788c}
+  .key-row{display:flex;gap:8px}
+  .key-row input{flex:1;min-width:0}
+  button{font:inherit;cursor:pointer}
+  .small-btn{padding:0 16px;border-radius:14px;border:1px solid var(--border);
+    background:var(--card2);color:#ffd9bd;font-weight:700}
+  .test-btn{width:100%;padding:13px;margin-top:10px;border-radius:14px;
+    border:1px solid rgba(255,122,26,.5);background:transparent;color:#ffb37a;font-weight:800}
+  .chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+  .chip{display:inline-flex;align-items:center;gap:8px;padding:11px 16px;
+    border-radius:999px;border:1px solid var(--border);background:var(--card2);
+    color:#d7e2ec;font-size:15px;font-weight:700;transition:all .15s}
+  .chip .check{display:none;color:var(--orange);font-weight:900}
+  .chip[aria-pressed="true"]{background:var(--orange-soft);
+    border-color:var(--orange);color:#fff}
+  .chip[aria-pressed="true"] .check{display:inline}
+  .chip:focus-visible,.small-btn:focus-visible,.test-btn:focus-visible,
+  .primary:focus-visible,summary:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+  .toggle-row{display:flex;align-items:center;justify-content:space-between;gap:16px;
+    margin-top:22px;padding:16px;border:1px solid var(--border);
+    border-radius:16px;background:var(--card2)}
+  .toggle-row .t{font-weight:800}
+  .toggle-row .d{color:var(--muted);font-size:14px;line-height:1.45;margin-top:3px}
+  .switch{position:relative;flex:0 0 auto;width:54px;height:30px}
+  .switch input{opacity:0;width:100%;height:100%;margin:0;cursor:pointer;position:absolute;z-index:2}
+  .switch .track{position:absolute;inset:0;border-radius:999px;background:#263645;transition:background .15s}
+  .switch .track::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;
+    border-radius:50%;background:#d7e2ec;transition:transform .15s,background .15s}
+  .switch input:checked + .track{background:linear-gradient(90deg,#ff8a00,var(--orange2))}
+  .switch input:checked + .track::after{transform:translateX(24px);background:#fff}
+  .switch input:focus-visible + .track{outline:2px solid var(--orange);outline-offset:2px}
+  details.card{padding:0;overflow:hidden}
+  details.card summary{list-style:none;cursor:pointer;padding:20px 22px;
+    display:flex;justify-content:space-between;align-items:center;gap:12px}
+  details.card summary::-webkit-details-marker{display:none}
+  details.card summary .t{font-size:18px;font-weight:800}
+  details.card summary .d{color:var(--muted);font-size:14px;margin-top:3px}
+  .chevron{color:var(--orange);font-size:20px;transition:transform .15s}
+  details[open] .chevron{transform:rotate(180deg)}
+  .details-body{padding:0 22px 22px}
+  .summary-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .summary-chip{padding:7px 12px;border-radius:999px;background:var(--orange-soft);
+    border:1px solid rgba(255,122,26,.55);color:#ffd9bd;font-size:13px;font-weight:700}
+  .link-label{margin-top:22px;font-size:12px;font-weight:800;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--muted)}
+  .link-label .live{color:var(--orange)}
+  .url-row{display:flex;gap:8px;margin-top:10px}
+  .url-row input{flex:1;min-width:0;font-size:14px}
+  .primary{display:block;width:100%;text-align:center;text-decoration:none;
+    padding:17px;margin-top:16px;border:0;border-radius:16px;font-size:17px;
+    font-weight:900;color:#fff;
+    background:linear-gradient(90deg,#ff8a00,var(--orange2));
+    box-shadow:0 14px 32px rgba(255,90,0,.30)}
+  .primary[aria-disabled="true"]{opacity:.45;pointer-events:none}
+  .manual{display:block;text-align:center;margin-top:14px;color:#ffb37a;font-weight:700}
+  .warn{background:rgba(255,176,0,.08);border:1px solid rgba(255,176,0,.4);
+    color:#f5d79a;padding:13px 14px;border-radius:14px;line-height:1.5;margin-top:18px}
+  #formError{display:none;background:rgba(255,61,0,.12);
+    border:1px solid rgba(255,61,0,.55);color:#ffc4b3;padding:12px 14px;
+    border-radius:14px;margin-top:16px;line-height:1.5}
+  #testResult{min-height:1.4em;color:#ffd9bd;font-weight:600}
+  footer{margin-top:22px;color:#7d90a5;font-size:13px;line-height:1.55;text-align:center}
 </style>
 </head>
 <body>
 <main>
+  <div class="eyebrow">TorBox Library · Addon não oficial</div>
   <div class="brand">
-    <img src="https://torbox.app/brand-kit/torbox-symbol.svg"
-         alt="Símbolo do TorBox" width="48" height="48">
-    <div>
-      <h1>TorBox <span class="accent">Library</span></h1>
-      <span class="badge">Addon não oficial · funciona com TorBox</span>
-    </div>
+    <img src="https://torbox.app/brand-kit/torbox-symbol.svg" alt="Símbolo do TorBox" width="46" height="46">
+    <h1>Sua biblioteca,<br><span class="accent">do seu jeito.</span></h1>
   </div>
-  <p>Este addon reproduz no Nuvio somente arquivos que já estão na sua
-     biblioteca TorBox — torrents, web downloads e usenet. Configure as
-     opções abaixo e gere sua URL de instalação. Nada fica salvo no
-     servidor: as opções e chaves vão codificadas na própria URL.</p>
+  <p class="subtitle">Reproduz no Nuvio somente arquivos que já estão na sua
+    biblioteca TorBox — torrents, web downloads e usenet. Nada fica salvo no
+    servidor: suas escolhas e chaves vão codificadas no seu link personalizado.</p>
+  <div class="info-chips">
+    <span class="info-chip">⚡ Configuração rápida</span>
+    <span class="info-chip">🎛️ Tudo personalizado</span>
+    <span class="info-chip">📺 Compatível com Nuvio/Stremio</span>
+  </div>
 
-  <fieldset>
-    <legend>Conta e chaves</legend>
-
-    <label class="field" for="importUrl">Já tem uma URL de instalação?</label>
-    <input id="importUrl" type="text" autocomplete="off"
-           placeholder="Cole sua URL atual para importar a configuração"
-           aria-describedby="importHint">
-    <p class="hint" id="importHint">A importação acontece só neste aparelho,
-       decodificando a URL no navegador — nada é enviado para o servidor.</p>
-    <button id="importConfig" class="secondary" type="button">Importar configuração</button>
+  <section class="card" aria-labelledby="contaTitulo">
+    <h2 id="contaTitulo">Conta e chaves</h2>
+    <p class="hint">Já tem um link de instalação? Importe para editar sem
+      redigitar as chaves — a leitura acontece só no seu navegador.</p>
+    <label for="importUrl">Importar configuração existente</label>
+    <div class="key-row">
+      <input id="importUrl" type="text" autocomplete="off"
+             placeholder="Cole sua URL de instalação atual">
+      <button id="importBtn" class="small-btn" type="button">Importar</button>
+    </div>
     <p id="importResult" class="hint" role="status"></p>
 
-    <label class="field" for="torboxKey">Chave de API do TorBox</label>
+    <label for="torboxKey">Chave de API do TorBox</label>
     <div class="key-row">
       <input id="torboxKey" type="password" autocomplete="off"
-             placeholder="Cole sua TorBox API Key"
-             aria-describedby="torboxKeyHint">
-      <button id="toggleTorboxKey" class="secondary" type="button"
-              aria-pressed="false">Mostrar</button>
+             placeholder="Cole sua TorBox API Key">
+      <button class="small-btn toggle-key" type="button"
+              data-target="torboxKey" aria-pressed="false">Mostrar</button>
     </div>
-    <p class="hint" id="torboxKeyHint">Fica nas configurações da sua conta em
-       <a href="https://torbox.app" target="_blank" rel="noopener noreferrer">torbox.app</a>.</p>
-    <button id="testTorbox" class="secondary" type="button">Testar TorBox</button>
+    <p class="hint">Fica nas configurações da sua conta em
+      <a href="https://torbox.app" target="_blank" rel="noopener">torbox.app</a>.</p>
+    <button id="testTorbox" class="test-btn" type="button">Testar TorBox</button>
 
-    <label class="field" for="tmdbKey">Chave de API do TMDB (v3)</label>
+    <label for="tmdbKey">Chave de API do TMDB (v3)</label>
     <div class="key-row">
       <input id="tmdbKey" type="password" autocomplete="off"
-             placeholder="Cole sua TMDB API Key"
-             aria-describedby="tmdbKeyHint">
-      <button id="toggleTmdbKey" class="secondary" type="button"
-              aria-pressed="false">Mostrar</button>
+             placeholder="Cole sua TMDB API Key">
+      <button class="small-btn toggle-key" type="button"
+              data-target="tmdbKey" aria-pressed="false">Mostrar</button>
     </div>
-    <p class="hint" id="tmdbKeyHint">Fica em
-       <a href="https://www.themoviedb.org/settings/api" target="_blank"
-          rel="noopener noreferrer">themoviedb.org, em Configurações → API</a>.
-       Serve para descobrir título e ano a partir do ID que o Nuvio envia.</p>
-    <button id="testTmdb" class="secondary" type="button">Testar TMDB</button>
+    <p class="hint">Fica em
+      <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">themoviedb.org, em Configurações → API</a>.
+      Serve para descobrir título e ano do que você abre no Nuvio.</p>
+    <button id="testTmdb" class="test-btn" type="button">Testar TMDB</button>
     <p id="testResult" class="hint" role="status"></p>
-  </fieldset>
+  </section>
 
-  <fieldset>
-    <legend>Áudio e qualidade</legend>
-
-    <label class="toggle" for="onlyPtBrAudio">
-      <input id="onlyPtBrAudio" type="checkbox" checked>
-      <span>Somente áudio PT-BR
-        <small>Mostra apenas arquivos cujo nome indique áudio em português
-        brasileiro (dublado, PT-BR, dual...). Arquivos só legendados ou sem
-        marcação de áudio ficam de fora.</small></span>
-    </label>
-
-    <label class="field" for="minQuality">Qualidade mínima</label>
-    <select id="minQuality" aria-describedby="minQualityHint">
-      <option value="0" selected>Sem mínimo</option>
-      <option value="480">480p ou melhor</option>
-      <option value="720">720p ou melhor</option>
-      <option value="1080">1080p ou melhor</option>
-      <option value="2160">2160p (4K) somente</option>
-    </select>
-    <p class="hint" id="minQualityHint">Arquivos abaixo dessa resolução — ou
-       sem resolução no nome — ficam de fora.</p>
-
-    <label class="field" for="maxQuality">Qualidade máxima</label>
-    <select id="maxQuality" aria-describedby="maxQualityHint">
-      <option value="0" selected>Sem limite</option>
-      <option value="720">Até 720p</option>
-      <option value="1080">Até 1080p</option>
-      <option value="2160">Até 2160p (4K)</option>
-    </select>
-    <p class="hint" id="maxQualityHint">Útil para economizar internet ou se o
-       aparelho não roda 4K bem.</p>
-
-    <label class="toggle" for="excludeCam">
-      <input id="excludeCam" type="checkbox">
-      <span>Excluir CAM/TS
-        <small>Esconde gravações de cinema (CAMRip, HDCAM, TS, telesync),
-        mesmo que a resolução pareça alta.</small></span>
-    </label>
-  </fieldset>
-
-  <fieldset>
-    <legend>Biblioteca</legend>
-    <p class="hint">De quais partes da sua conta TorBox o addon pode puxar
-       arquivos. Pelo menos uma precisa ficar ligada.</p>
-
-    <label class="toggle" for="sourceTorrent">
-      <input id="sourceTorrent" type="checkbox" checked>
-      <span>Torrents
-        <small>Downloads de torrent já presentes na sua biblioteca.</small></span>
-    </label>
-    <label class="toggle" for="sourceWebdl">
-      <input id="sourceWebdl" type="checkbox" checked>
-      <span>Web downloads
-        <small>Arquivos baixados de links/hospedeiros (webdl).</small></span>
-    </label>
-    <label class="toggle" for="sourceUsenet">
-      <input id="sourceUsenet" type="checkbox" checked>
-      <span>Usenet
-        <small>Downloads de usenet já presentes na sua biblioteca.</small></span>
-    </label>
-
-    <label class="toggle" for="strictYear">
-      <input id="strictYear" type="checkbox">
-      <span>Ano rigoroso (filmes)
-        <small>Exige o ano exato do filme no nome do arquivo. Reduz nomes
-        errados e remakes, mas pode esconder arquivos sem ano no nome.</small></span>
-    </label>
-  </fieldset>
-
-  <fieldset>
-    <legend>Resultados</legend>
-
-    <label class="field" for="sortBy">Ordenar fontes por</label>
-    <select id="sortBy" aria-describedby="sortByHint">
-      <option value="quality" selected>Melhor qualidade primeiro</option>
-      <option value="audio">Áudio PT-BR primeiro</option>
-      <option value="size">Maior arquivo primeiro</option>
-    </select>
-    <p class="hint" id="sortByHint">Qualidade considera resolução e fonte
-       (Remux/BluRay/WEB antes de CAM). Áudio põe dublado explícito antes do
-       dual. Tamanho ordena pelo peso do arquivo.</p>
-
-    <label class="field" for="maxStreams">Máximo de fontes por título</label>
-    <input id="maxStreams" type="number" min="1" max="30" step="1" value="20"
-           inputmode="numeric" aria-describedby="maxStreamsHint">
-    <p class="hint" id="maxStreamsHint">Entre 1 e 30. O padrão é 20.</p>
-  </fieldset>
-
-  <fieldset>
-    <legend>Gerar instalação</legend>
-    <p class="warn">⚠️ A URL gerada contém suas chaves codificadas (não é
-       criptografia). Não compartilhe essa URL com ninguém. Se ela vazar,
-       troque suas chaves no TorBox e no TMDB.</p>
-    <p id="formError" class="error" role="alert"></p>
-    <button id="generate" type="button">Gerar URL de instalação</button>
-
-    <div id="result">
-      <label class="field" for="installUrl">Sua URL de instalação</label>
-      <input id="installUrl" type="text" readonly>
-      <button id="copy" class="secondary" type="button">Copiar URL</button>
-      <p id="copyFeedback" class="hint" role="status"></p>
-      <a id="installStremio" class="button secondary" href="#">Instalar no Stremio</a>
-      <p class="hint">No Nuvio, cole a URL copiada em
-         Settings → Content &amp; Discovery → Addons. O botão acima abre o
-         Stremio, se ele estiver instalado neste aparelho.</p>
+  <section class="card" aria-labelledby="personalizeTitulo">
+    <div class="card-head">
+      <h2 id="personalizeTitulo">Personalize sua experiência</h2>
+      <span class="counter" id="selectedCounter"></span>
     </div>
-  </fieldset>
 
-  <footer>Feito por você, para a sua biblioteca. Este addon não é do
-     TorBox nem é endossado por ele — ele apenas usa a sua conta, com as
-     suas chaves, para tocar no Nuvio o que já está nela.</footer>
+    <div class="section-title"><span class="ico">▣</span> Qualidade de vídeo</div>
+    <p class="hint">Quais resoluções podem aparecer. Arquivo sem resolução
+      no nome entra sempre.</p>
+    <div class="chips" id="qualityChips">
+      <button class="chip quality-chip" type="button" data-quality="2160" aria-pressed="true"><span class="check">✓</span>4K</button>
+      <button class="chip quality-chip" type="button" data-quality="1080" aria-pressed="true"><span class="check">✓</span>1080p</button>
+      <button class="chip quality-chip" type="button" data-quality="720" aria-pressed="true"><span class="check">✓</span>720p</button>
+      <button class="chip quality-chip" type="button" data-quality="480" aria-pressed="true"><span class="check">✓</span>480p</button>
+      <button class="chip" id="includeCam" type="button" aria-pressed="false"><span class="check">✓</span>CAM/TS</button>
+    </div>
+
+    <div class="section-title"><span class="ico">♪</span> Idioma e áudio</div>
+    <p class="hint">Dublado é áudio PT-BR. Com os dois marcados, entram
+      dublados e legendados.</p>
+    <div class="chips">
+      <button class="chip" id="audioDubbed" type="button" aria-pressed="true"><span class="check">✓</span>🇧🇷 Dublado</button>
+      <button class="chip" id="audioSubtitled" type="button" aria-pressed="false"><span class="check">✓</span>Legendado</button>
+    </div>
+
+    <div class="toggle-row">
+      <div>
+        <div class="t">Fallback automático</div>
+        <div class="d">Mostra alternativas se a sua preferência não estiver disponível.</div>
+      </div>
+      <span class="switch">
+        <input id="fallback" type="checkbox" aria-label="Fallback automático">
+        <span class="track"></span>
+      </span>
+    </div>
+  </section>
+
+  <details class="card">
+    <summary>
+      <span><span class="t">Catálogos</span>
+      <span class="d" style="display:block">De quais partes da sua conta os arquivos podem vir.</span></span>
+      <span class="chevron">⌄</span>
+    </summary>
+    <div class="details-body">
+      <div class="chips">
+        <button class="chip source-chip" id="sourceTorrent" type="button" data-source="torrent" aria-pressed="true"><span class="check">✓</span>Torrents</button>
+        <button class="chip source-chip" id="sourceWebdl" type="button" data-source="webdl" aria-pressed="true"><span class="check">✓</span>Web downloads</button>
+        <button class="chip source-chip" id="sourceUsenet" type="button" data-source="usenet" aria-pressed="true"><span class="check">✓</span>Usenet</button>
+      </div>
+      <p class="hint">Pelo menos um catálogo precisa ficar selecionado.</p>
+    </div>
+  </details>
+
+  <details class="card">
+    <summary>
+      <span><span class="t">Configurações avançadas</span>
+      <span class="d" style="display:block">Ordenação, limites e exibição das fontes.</span></span>
+      <span class="chevron">⌄</span>
+    </summary>
+    <div class="details-body">
+      <label for="sortBy">Ordenar fontes por</label>
+      <select id="sortBy">
+        <option value="quality" selected>Melhor qualidade primeiro</option>
+        <option value="audio">Áudio PT-BR primeiro</option>
+        <option value="size">Maior arquivo primeiro</option>
+      </select>
+
+      <label for="maxStreams">Máximo de fontes por título</label>
+      <input id="maxStreams" type="number" min="1" max="30" step="1" value="20">
+      <p class="hint">De 1 a 30 fontes por filme ou episódio.</p>
+
+      <div class="toggle-row">
+        <div>
+          <div class="t">Ano rigoroso em filmes</div>
+          <div class="d">Exige o ano exato do filme no nome do arquivo.</div>
+        </div>
+        <span class="switch">
+          <input id="strictYear" type="checkbox" aria-label="Ano rigoroso em filmes">
+          <span class="track"></span>
+        </span>
+      </div>
+
+      <div class="toggle-row">
+        <div>
+          <div class="t">Mostrar tamanho do arquivo</div>
+          <div class="d">Exibe o tamanho de cada fonte na lista do Nuvio.</div>
+        </div>
+        <span class="switch">
+          <input id="showSize" type="checkbox" checked aria-label="Mostrar tamanho do arquivo">
+          <span class="track"></span>
+        </span>
+      </div>
+    </div>
+  </details>
+
+  <section class="card" aria-labelledby="prontoTitulo">
+    <h2 id="prontoTitulo">Tudo pronto para começar.</h2>
+    <div class="summary-chips">
+      <span class="summary-chip" id="summaryQualities"></span>
+      <span class="summary-chip" id="summaryAudios"></span>
+      <span class="summary-chip" id="summarySources"></span>
+    </div>
+
+    <div class="link-label">Link personalizado · <span class="live">Atualizado em tempo real</span></div>
+    <div class="url-row">
+      <input id="installUrl" type="text" readonly
+             placeholder="Cole suas chaves acima para gerar seu link">
+      <button id="copy" class="small-btn" type="button">Copiar</button>
+    </div>
+    <p id="formError" role="alert"></p>
+
+    <a id="installStremio" class="primary" href="#" aria-disabled="true">Instalar no Stremio →</a>
+    <a id="copyManual" class="manual" href="#">Copiar link manualmente</a>
+    <p class="hint" style="text-align:center">Suas escolhas são aplicadas
+      automaticamente ao link. No Nuvio, cole o link em
+      Settings → Content &amp; Discovery → Addons.</p>
+
+    <p class="warn">⚠️ O link gerado contém suas chaves codificadas (não é
+      criptografia). Não compartilhe esse link com ninguém. Se ele vazar,
+      troque suas chaves no TorBox e no TMDB.</p>
+  </section>
+
+  <footer>Feito por você, para a sua biblioteca. Este addon não é do TorBox
+    nem é endossado por ele — ele apenas usa a sua conta, com as suas
+    chaves, para tocar no Nuvio o que já está nela.</footer>
 </main>
 <script>
+  function $(id) { return document.getElementById(id); }
+  function pressed(el) { return el.getAttribute('aria-pressed') === 'true'; }
+  function setPressed(el, value) {
+    el.setAttribute('aria-pressed', value ? 'true' : 'false');
+  }
   function base64UrlEncode(text) {
     var bytes = new TextEncoder().encode(text);
     var binary = '';
     bytes.forEach(function (b) { binary += String.fromCharCode(b); });
-    return btoa(binary).replace(/\\+/g, '-').replace(/\\//g, '_')
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_')
       .replace(/=+$/, '');
   }
   function base64UrlDecode(segment) {
@@ -447,30 +490,170 @@ function configureHtml() {
     for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     return new TextDecoder().decode(bytes);
   }
-  function el(id) { return document.getElementById(id); }
-  function showError(message, focusId) {
-    var box = el('formError');
+
+  function currentConfig() {
+    var qualities = [];
+    document.querySelectorAll('.quality-chip').forEach(function (chip) {
+      if (pressed(chip)) qualities.push(parseInt(chip.dataset.quality, 10));
+    });
+    var dubbed = pressed($('audioDubbed'));
+    var subtitled = pressed($('audioSubtitled'));
+    var sources = {};
+    document.querySelectorAll('.source-chip').forEach(function (chip) {
+      sources[chip.dataset.source] = pressed(chip);
+    });
+    return {
+      torboxKey: $('torboxKey').value.trim(),
+      tmdbKey: $('tmdbKey').value.trim(),
+      qualities: qualities,
+      includeCam: pressed($('includeCam')),
+      audioMode: dubbed && subtitled ? 'both'
+        : subtitled ? 'subtitled' : 'dubbed',
+      audioSelected: dubbed || subtitled,
+      fallback: $('fallback').checked,
+      sources: sources,
+      sortBy: $('sortBy').value,
+      maxStreams: parseInt($('maxStreams').value, 10),
+      strictYear: $('strictYear').checked,
+      showSize: $('showSize').checked
+    };
+  }
+
+  function validationError(config) {
+    if (!config.torboxKey || !config.tmdbKey) {
+      return 'Cole suas chaves do TorBox e do TMDB para gerar o link.';
+    }
+    if (!config.qualities.length) {
+      return 'Selecione pelo menos uma qualidade de vídeo.';
+    }
+    if (!config.audioSelected) {
+      return 'Selecione Dublado, Legendado ou os dois.';
+    }
+    if (!config.sources.torrent && !config.sources.webdl &&
+        !config.sources.usenet) {
+      return 'Selecione pelo menos um catálogo (Torrents, Web ou Usenet).';
+    }
+    if (!config.maxStreams || config.maxStreams < 1 || config.maxStreams > 30) {
+      return 'O máximo de fontes precisa ficar entre 1 e 30.';
+    }
+    return '';
+  }
+
+  function update() {
+    var config = currentConfig();
+    var qualityCount = config.qualities.length + (config.includeCam ? 1 : 0);
+    var audioCount = (pressed($('audioDubbed')) ? 1 : 0) +
+      (pressed($('audioSubtitled')) ? 1 : 0);
+    var sourceCount = Object.keys(config.sources).filter(function (k) {
+      return config.sources[k];
+    }).length;
+    $('selectedCounter').textContent =
+      (qualityCount + audioCount) + ' itens selecionados';
+    $('summaryQualities').textContent = qualityCount +
+      (qualityCount === 1 ? ' qualidade' : ' qualidades');
+    $('summaryAudios').textContent = audioCount +
+      (audioCount === 1 ? ' áudio' : ' áudios');
+    $('summarySources').textContent = sourceCount +
+      (sourceCount === 1 ? ' catálogo' : ' catálogos');
+
+    var error = validationError(config);
+    var install = $('installStremio');
+    if (error) {
+      $('installUrl').value = '';
+      install.setAttribute('aria-disabled', 'true');
+      install.removeAttribute('href');
+      return '';
+    }
+    var payload = {
+      torboxKey: config.torboxKey,
+      tmdbKey: config.tmdbKey,
+      qualities: config.qualities,
+      includeCam: config.includeCam,
+      audioMode: config.audioMode,
+      fallback: config.fallback,
+      sources: config.sources,
+      sortBy: config.sortBy,
+      maxStreams: config.maxStreams,
+      strictYear: config.strictYear,
+      showSize: config.showSize
+    };
+    var url = window.location.origin + '/' +
+      base64UrlEncode(JSON.stringify(payload)) + '/manifest.json';
+    $('installUrl').value = url;
+    install.setAttribute('aria-disabled', 'false');
+    install.href = 'stremio://' + url.replace(/^https?:\/\//, '');
+    return url;
+  }
+
+  function showError(message) {
+    var box = $('formError');
     box.textContent = message;
     box.style.display = message ? 'block' : 'none';
-    if (message && focusId) el(focusId).focus();
   }
-  function toggleKeyVisibility(inputId, buttonId) {
-    var input = el(inputId);
-    var button = el(buttonId);
-    var showing = input.type === 'text';
-    input.type = showing ? 'password' : 'text';
-    button.textContent = showing ? 'Mostrar' : 'Ocultar';
-    button.setAttribute('aria-pressed', showing ? 'false' : 'true');
+  function requireValid() {
+    var error = validationError(currentConfig());
+    showError(error);
+    if (error) {
+      if (!$('torboxKey').value.trim()) $('torboxKey').focus();
+      else if (!$('tmdbKey').value.trim()) $('tmdbKey').focus();
+      return false;
+    }
+    return true;
   }
-  el('toggleTorboxKey').addEventListener('click', function () {
-    toggleKeyVisibility('torboxKey', 'toggleTorboxKey');
+  function copyLink() {
+    if (!requireValid()) return;
+    var url = update();
+    var done = function () {
+      $('copy').textContent = 'Copiado ✓';
+      setTimeout(function () { $('copy').textContent = 'Copiar'; }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(done, function () {
+        $('installUrl').select();
+        document.execCommand('copy');
+        done();
+      });
+    } else {
+      $('installUrl').select();
+      document.execCommand('copy');
+      done();
+    }
+  }
+
+  document.querySelectorAll('.chip').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      setPressed(chip, !pressed(chip));
+      showError('');
+      update();
+    });
   });
-  el('toggleTmdbKey').addEventListener('click', function () {
-    toggleKeyVisibility('tmdbKey', 'toggleTmdbKey');
+  ['torboxKey', 'tmdbKey', 'fallback', 'sortBy', 'maxStreams',
+   'strictYear', 'showSize'].forEach(function (id) {
+    $(id).addEventListener('input', update);
+    $(id).addEventListener('change', update);
   });
+  $('copy').addEventListener('click', copyLink);
+  $('copyManual').addEventListener('click', function (event) {
+    event.preventDefault();
+    copyLink();
+  });
+  $('installStremio').addEventListener('click', function (event) {
+    if (!requireValid()) event.preventDefault();
+  });
+
+  document.querySelectorAll('.toggle-key').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var input = $(button.dataset.target);
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      button.textContent = show ? 'Ocultar' : 'Mostrar';
+      button.setAttribute('aria-pressed', show ? 'true' : 'false');
+    });
+  });
+
   function testConnection(kind, inputId, label) {
-    var key = el(inputId).value.trim();
-    var out = el('testResult');
+    var key = $(inputId).value.trim();
+    var out = $('testResult');
     if (!key) { out.textContent = 'Cole a chave do ' + label + ' primeiro.'; return; }
     out.textContent = 'Testando ' + label + '...';
     var body = {};
@@ -496,131 +679,69 @@ function configureHtml() {
       out.textContent = 'Não consegui testar o ' + label + ' agora.';
     });
   }
-  el('testTorbox').addEventListener('click', function () {
+  $('testTorbox').addEventListener('click', function () {
     testConnection('torbox', 'torboxKey', 'TorBox');
   });
-  el('testTmdb').addEventListener('click', function () {
+  $('testTmdb').addEventListener('click', function () {
     testConnection('tmdb', 'tmdbKey', 'TMDB');
   });
-  function collectConfig() {
-    return {
-      torboxKey: el('torboxKey').value.trim(),
-      tmdbKey: el('tmdbKey').value.trim(),
-      onlyPtBrAudio: el('onlyPtBrAudio').checked,
-      sortBy: el('sortBy').value,
-      minQuality: parseInt(el('minQuality').value, 10) || 0,
-      maxQuality: parseInt(el('maxQuality').value, 10) || 0,
-      sources: {
-        torrent: el('sourceTorrent').checked,
-        webdl: el('sourceWebdl').checked,
-        usenet: el('sourceUsenet').checked
-      },
-      excludeCam: el('excludeCam').checked,
-      maxStreams: parseInt(el('maxStreams').value, 10),
-      strictYear: el('strictYear').checked
-    };
-  }
-  function validate(config) {
-    if (!config.torboxKey) {
-      return { message: 'Cole sua chave de API do TorBox.', focus: 'torboxKey' };
-    }
-    if (!config.tmdbKey) {
-      return { message: 'Cole sua chave de API do TMDB (v3).', focus: 'tmdbKey' };
-    }
-    if (!config.sources.torrent && !config.sources.webdl &&
-        !config.sources.usenet) {
-      return { message: 'Ligue pelo menos uma origem da biblioteca ' +
-        '(torrents, web downloads ou usenet).', focus: 'sourceTorrent' };
-    }
-    if (config.maxQuality > 0 && config.minQuality > config.maxQuality) {
-      return { message: 'A qualidade mínima não pode ser maior que a ' +
-        'qualidade máxima.', focus: 'minQuality' };
-    }
-    if (!isFinite(config.maxStreams) || config.maxStreams < 1 ||
-        config.maxStreams > 30) {
-      return { message: 'O máximo de fontes precisa ser um número entre ' +
-        '1 e 30.', focus: 'maxStreams' };
-    }
-    return null;
-  }
-  el('generate').addEventListener('click', function () {
-    var config = collectConfig();
-    var problem = validate(config);
-    if (problem) { showError(problem.message, problem.focus); return; }
-    showError('');
-    var encoded = base64UrlEncode(JSON.stringify(config));
-    var url = window.location.origin + '/' + encoded + '/manifest.json';
-    el('installUrl').value = url;
-    el('installStremio').href =
-      'stremio://' + url.replace(/^https?:\\/\\//, '');
-    el('copyFeedback').textContent = '';
-    el('result').style.display = 'block';
-    el('installUrl').focus();
-    el('installUrl').select();
-  });
-  el('copy').addEventListener('click', function () {
-    var input = el('installUrl');
-    var button = el('copy');
-    function done() {
-      button.textContent = 'Copiado ✓';
-      el('copyFeedback').textContent = 'Copiado. Agora cole no Nuvio em ' +
-        'Settings → Content & Discovery → Addons.';
-      setTimeout(function () { button.textContent = 'Copiar URL'; }, 2500);
-    }
-    input.select();
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(input.value).then(done).catch(function () {
-        document.execCommand('copy');
-        done();
-      });
-    } else {
-      document.execCommand('copy');
-      done();
-    }
-  });
-  function applyImported(config) {
-    var sources = config.sources || {};
-    el('torboxKey').value = config.torboxKey || '';
-    el('tmdbKey').value = config.tmdbKey || '';
-    el('onlyPtBrAudio').checked = config.onlyPtBrAudio !== false;
-    el('sortBy').value = ['quality', 'audio', 'size'].indexOf(config.sortBy) >= 0
-      ? config.sortBy : 'quality';
-    el('minQuality').value = String(config.minQuality || 0);
-    el('maxQuality').value = String(config.maxQuality || 0);
-    el('sourceTorrent').checked = sources.torrent !== false;
-    el('sourceWebdl').checked = sources.webdl !== false;
-    el('sourceUsenet').checked = sources.usenet !== false;
-    el('excludeCam').checked = config.excludeCam === true;
-    el('maxStreams').value = String(
-      Math.min(30, Math.max(1, parseInt(config.maxStreams, 10) || 20)));
-    el('strictYear').checked = config.strictYear === true;
-  }
-  el('importConfig').addEventListener('click', function () {
-    var out = el('importResult');
-    var raw = el('importUrl').value.trim();
-    if (!raw) {
-      out.textContent = 'Cole sua URL de instalação atual primeiro.';
-      el('importUrl').focus();
-      return;
-    }
+
+  $('importBtn').addEventListener('click', function () {
+    var raw = $('importUrl').value.trim();
+    var out = $('importResult');
     try {
       var segment = raw;
-      if (raw.indexOf('://') >= 0) {
-        var parts = new URL(raw).pathname.split('/').filter(Boolean);
-        var manifestAt = parts.indexOf('manifest.json');
-        segment = manifestAt > 0 ? parts[manifestAt - 1] : parts[0];
-      }
+      var match = raw.match(/\/([A-Za-z0-9_-]+)\/manifest\.json/);
+      if (match) segment = match[1];
       var config = JSON.parse(base64UrlDecode(segment));
-      if (!config || typeof config !== 'object') throw new Error('invalida');
-      applyImported(config);
+      if (!config.torboxKey || !config.tmdbKey) throw new Error('sem chaves');
+      $('torboxKey').value = config.torboxKey;
+      $('tmdbKey').value = config.tmdbKey;
+
+      var qualities = config.qualities;
+      if (!Array.isArray(qualities)) {
+        var minQ = parseInt(config.minQuality, 10) || 0;
+        var maxQ = parseInt(config.maxQuality, 10) || 0;
+        if (maxQ > 0 && minQ > maxQ) maxQ = 0;
+        qualities = [2160, 1080, 720, 480].filter(function (q) {
+          return q >= minQ && (maxQ === 0 || q <= maxQ);
+        });
+      }
+      document.querySelectorAll('.quality-chip').forEach(function (chip) {
+        setPressed(chip,
+          qualities.indexOf(parseInt(chip.dataset.quality, 10)) >= 0);
+      });
+      var includeCam = typeof config.includeCam === 'boolean'
+        ? config.includeCam
+        : typeof config.excludeCam === 'boolean' ? !config.excludeCam : true;
+      setPressed($('includeCam'), includeCam);
+
+      var audioMode = config.audioMode ||
+        (config.onlyPtBrAudio === false ? 'both' : 'dubbed');
+      setPressed($('audioDubbed'), audioMode !== 'subtitled');
+      setPressed($('audioSubtitled'), audioMode !== 'dubbed');
+      $('fallback').checked = config.fallback === true;
+
+      var sources = config.sources || {};
+      document.querySelectorAll('.source-chip').forEach(function (chip) {
+        setPressed(chip, sources[chip.dataset.source] !== false);
+      });
+      $('sortBy').value = ['quality', 'audio', 'size'].indexOf(config.sortBy) >= 0
+        ? config.sortBy : 'quality';
+      $('maxStreams').value = config.maxStreams || 20;
+      $('strictYear').checked = config.strictYear === true;
+      $('showSize').checked = config.showSize !== false;
+      out.textContent = 'Configuração importada. Ajuste o que quiser: o ' +
+        'link abaixo já foi atualizado.';
       showError('');
-      out.textContent = 'Configuração importada. Confira as opções e gere ' +
-        'uma URL nova quando quiser.';
+      update();
     } catch (e) {
-      out.textContent = 'Não consegui ler essa URL. Confira se colou a URL ' +
-        'de instalação completa, terminada em /manifest.json.';
+      out.textContent = 'Não consegui ler essa URL. Confira se colou o ' +
+        'link de instalação completo, terminando em /manifest.json.';
     }
   });
+
+  update();
 </script>
 </body>
 </html>`;
@@ -895,16 +1016,19 @@ function evaluateCandidate(candidate, meta, type, season, episode, options) {
     reasons.push('origem desativada nas configurações (' +
       DOWNLOAD_TYPES[downloadType].label + ')');
   }
-  if (opts.minQuality > 0 && candidate.qualityRank < opts.minQuality) {
-    reasons.push('qualidade abaixo do mínimo configurado (' +
-      opts.minQuality + 'p)');
+  // Resolucao cai numa faixa (1440p conta como faixa 1080p, 576p como
+  // 480p). Sem resolucao no nome (Auto) entra sempre: nao da para saber.
+  if (candidate.qualityRank > 0) {
+    const bucket = QUALITY_BUCKETS.find(function (q) {
+      return candidate.qualityRank >= q;
+    }) || 480;
+    candidate.qualityBucket = bucket;
+    if (opts.qualities.indexOf(bucket) < 0) {
+      reasons.push('qualidade ' + bucket + 'p não selecionada nas configurações');
+    }
   }
-  if (opts.maxQuality > 0 && candidate.qualityRank > opts.maxQuality) {
-    reasons.push('qualidade acima do máximo configurado (' +
-      opts.maxQuality + 'p)');
-  }
-  if (opts.excludeCam && candidate.sourceRank === 0) {
-    reasons.push('fonte CAM/TS excluída nas configurações');
+  if (!opts.includeCam && candidate.sourceRank === 0) {
+    reasons.push('fonte CAM/TS não selecionada nas configurações');
   }
 
   if (type === 'series' || type === 'tv') {
@@ -945,8 +1069,14 @@ function evaluateCandidate(candidate, meta, type, season, episode, options) {
     }
   }
 
-  if (opts.onlyPtBrAudio && candidate.audioScore === 0) {
-    reasons.push('áudio sem marcação PT-BR (dublado/PT-BR/dual) no nome');
+  candidate.audioFallback = false;
+  if (opts.audioMode === 'dubbed' && candidate.audioScore === 0) {
+    if (opts.fallback) {
+      // Alternativa: so aparece se nenhuma fonte PT-BR casar (analyze).
+      candidate.audioFallback = true;
+    } else {
+      reasons.push('áudio sem marcação PT-BR (dublado/PT-BR/dual) no nome');
+    }
   }
 
   candidate.reasons = reasons;
@@ -1136,7 +1266,72 @@ async function listTorBox(fetchJson, apiKey) {
   return listTorBoxByType(fetchJson, apiKey);
 }
 
-async function requestStream(fetchJson, apiKey, candidate) {
+// Extrai detalhes de exibicao do nome do arquivo/download, sem inventar
+// o que nao estiver no nome e sem duplicar tokens (HDR10+ nao vira HDR10,
+// DD+ nao vira DD, DTS-HD MA nao vira DTS).
+function parseStreamDetails(text) {
+  const s = ' ' + String(text || '').toLowerCase()
+    .replace(/_/g, ' ') + ' ';
+  let resolution = 'Auto';
+  if (/\b(2160p|4k|uhd)\b/.test(s)) resolution = '4K';
+  else {
+    const generic = s.match(/\b(\d{3,4})p\b/);
+    if (generic) resolution = generic[1] + 'p';
+    else if (/\b(fhd|full[ ._-]?hd)\b/.test(s)) resolution = '1080p';
+    else if (/\bsd\b/.test(s)) resolution = '480p';
+  }
+
+  let sourceType = '';
+  const remux = /\bremux\b/.test(s);
+  const bluray = /\b(bluray|blu[ ._-]?ray|bdrip|brrip)\b/.test(s);
+  if (remux && bluray) sourceType = 'BLURAY REMUX';
+  else if (remux) sourceType = 'REMUX';
+  else if (bluray) sourceType = 'BLURAY';
+  else if (/\b(web[ ._-]?dl|webdl)\b/.test(s)) sourceType = 'WEB-DL';
+  else if (/\bwebrip\b/.test(s)) sourceType = 'WEBRIP';
+  else if (/\bhdtv\b/.test(s)) sourceType = 'HDTV';
+  else if (/\bhdrip\b/.test(s)) sourceType = 'HDRIP';
+  else if (/\b(dvdrip|dvd)\b/.test(s)) sourceType = 'DVDRIP';
+  else if (/\b(camrip|hdcam|cam)\b/.test(s)) sourceType = 'CAM';
+  else if (/\b(hdts|telesync|telecine|ts)\b/.test(s)) sourceType = 'TS';
+  else if (/\bweb\b/.test(s)) sourceType = 'WEB';
+
+  const video = [];
+  if (/\b(dv|dovi|dolby[ ._-]?vision)\b/.test(s)) video.push('Dolby Vision');
+  if (/hdr10\+|hdr10plus/.test(s)) video.push('HDR10+');
+  else if (/\bhdr10\b/.test(s)) video.push('HDR10');
+  else if (/\bhdr\b/.test(s)) video.push('HDR');
+  if (/\b10[ ._-]?bit\b/.test(s)) video.push('10bit');
+  if (/\bimax\b/.test(s)) video.push('IMAX');
+
+  const audio = [];
+  if (/\batmos\b/.test(s)) audio.push('Atmos');
+  if (/\btrue[ ._-]?hd\b/.test(s)) audio.push('TrueHD');
+  if (/dts[ ._-]?hd[ ._-]?ma|dtshdma/.test(s)) audio.push('DTS-HD MA');
+  else if (/dts[ ._-]?hd/.test(s)) audio.push('DTS-HD');
+  else if (/\bdts\b/.test(s)) audio.push('DTS');
+  if (/dd\+|ddp(?=[ ._-]?\d|\b)|\beac3\b|dolby digital plus/.test(s)) audio.push('DD+');
+  else if (/\bdd\b|\bac3\b/.test(s)) audio.push('DD');
+  if (/\baac\b/.test(s)) audio.push('AAC');
+  if (/\bflac\b/.test(s)) audio.push('FLAC');
+  const channels = s.match(/(?<![0-9])(7\.1|5\.1|2\.0)(?![0-9])/);
+  if (channels) audio.push(channels[1]);
+
+  return { resolution, sourceType, video, audio };
+}
+
+function languageLine(combined, audioScore) {
+  const s = ' ' + stripAccents(combined).toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ') + ' ';
+  const legendado = / (legendado|legendada|subtitled|subbed) /.test(s);
+  if (audioScore === 2) return '🗣️ 🇧🇷 Dublado';
+  if (audioScore === 1) return '🗣️ 🇧🇷 Dublado 💬 Legendado';
+  if (legendado) return '💬 Legendado';
+  if (/ (original|eng|english) /.test(s)) return '🌐 Original';
+  return '';
+}
+
+async function requestStream(fetchJson, apiKey, candidate, showSize) {
   try {
     const kind = DOWNLOAD_TYPES[normalizeDownloadType(candidate.downloadType)];
     const url = TORBOX_BASE + '/' + kind.path + '/requestdl?token=' +
@@ -1147,19 +1342,36 @@ async function requestStream(fetchJson, apiKey, candidate) {
     const body = await fetchJson(url, { Accept: 'application/json' });
     const cdnUrl = body && typeof body.data === 'string' ? body.data : '';
     if (!cdnUrl || cdnUrl.indexOf('http') !== 0) return null;
-    const quality = parseQuality(candidate.torrentName + ' ' + candidate.fileName);
-    const size = formatSize(candidate.size);
+    const combined = candidate.torrentName + ' ' + candidate.fileName;
+    const quality = parseQuality(combined);
+    const details = parseStreamDetails(combined);
+    const size = showSize === false ? '' : formatSize(candidate.size);
+    const lines = [];
+    lines.push(details.sourceType
+      ? details.sourceType + ' • ' + kind.label
+      : kind.label);
+    const detailParts = [];
+    if (details.video.length) {
+      detailParts.push('☀️ ' + details.video.join(' • '));
+    }
+    if (details.audio.length) {
+      detailParts.push('🔊 ' + details.audio.join(' • '));
+    }
+    if (detailParts.length) lines.push(detailParts.join(' '));
+    if (size) lines.push('📦 ' + size);
+    const language = languageLine(combined, candidate.audioScore);
+    if (language) lines.push(language);
+    const title = lines.join('\n');
     const audioLabel = candidate.audioScore === 2 ? 'PT-BR'
       : candidate.audioScore === 1 ? 'Dual' : '';
-    const details = [quality.label, audioLabel, kind.label, size].filter(Boolean);
     return {
-      name: ADDON_NAME + ' | ' + quality.label,
-      title: ADDON_NAME + '\n' + details.join(' • ') + '\n' + candidate.fileName,
-      description: candidate.fileName + (size ? ' (' + size + ')' : ''),
+      name: '🌸 ' + details.resolution,
+      title,
+      description: title,
       url: cdnUrl,
       behaviorHints: {
         filename: candidate.fileName,
-        videoSize: candidate.size || undefined,
+        videoSize: showSize === false ? undefined : (candidate.size || undefined),
         bingeGroup: 'torbox-library-' + quality.label.toLowerCase() +
           (audioLabel ? '-' + audioLabel.toLowerCase() : '')
       }
@@ -1226,8 +1438,19 @@ async function analyze(fetchImpl, config, type, videoId) {
         candidate, meta, type, season, episode, opts);
     });
 
-  const matches = evaluated.filter(function (c) { return c.included; })
+  const included = evaluated.filter(function (c) { return c.included; });
+  const preferred = included.filter(function (c) { return !c.audioFallback; });
+  const pool = preferred.length ? preferred : included;
+  const seenFiles = new Set();
+  const matches = pool
     .sort(function (a, b) { return sortMatches(a, b, opts.sortBy); })
+    .filter(function (c) {
+      // Mesmo arquivo repetido (ex.: torrent e web) aparece uma vez so.
+      const key = normalize(c.fileName) + '|' + c.size;
+      if (seenFiles.has(key)) return false;
+      seenFiles.add(key);
+      return true;
+    })
     .slice(0, opts.maxStreams);
 
   const near = evaluated.slice().sort(function (a, b) {
@@ -1257,7 +1480,7 @@ async function getStreams(fetchImpl, config, type, videoId) {
   const fetchJson = makeFetchJson(fetchImpl);
   const result = await analyze(fetchImpl, config, type, videoId);
   const streams = await Promise.all(result.matches.map(function (candidate) {
-    return requestStream(fetchJson, config.torboxKey, candidate);
+    return requestStream(fetchJson, config.torboxKey, candidate, result.options.showSize);
   }));
   return streams.filter(Boolean);
 }
@@ -1289,7 +1512,7 @@ async function debugStream(fetchImpl, config, type, videoId) {
         audioPtBr: audioLabel(c.audioScore),
         varianteQueCasou: c.matchedTitle || null,
         incluido: c.included,
-        motivos: c.included ? ['incluído'] : c.reasons
+        motivos: c.included ? [c.audioFallback ? 'incluído como alternativa (fallback de áudio)' : 'incluído'] : c.reasons
       };
     }),
     streamsQueSeriamRetornados: result.matches.map(function (c) {
@@ -1538,6 +1761,7 @@ module.exports = {
     audioPtBrScore,
     episodeMatches,
     collectCandidates,
+    parseStreamDetails,
     normalizeOptions,
     sortMatches
   }

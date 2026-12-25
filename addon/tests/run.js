@@ -141,6 +141,45 @@ function makeFetch(options) {
       const tagged = TORRENTS.map((t) =>
         Object.assign({}, t, { download_type: 'torrent' }));
       let data = opts.allTypes ? tagged.concat(extras) : tagged;
+      if (opts.legendadoOnly) {
+        data = [{
+          id: 401, download_type: 'torrent',
+          name: 'Filme Exemplo 2024 1080p Legendado',
+          files: [{ id: 411, name: 'Filme.Exemplo.2024.1080p.Legendado.mkv',
+                    size: 2000000000 }]
+        }, {
+          id: 402, download_type: 'webdl',
+          name: 'Filme Exemplo 2024 720p',
+          files: [{ id: 412, name: 'Filme.Exemplo.2024.720p.mkv',
+                    size: 900000000 }]
+        }];
+      }
+      if (opts.fancyExtra) {
+        data = data.concat([{
+          id: 501, download_type: 'torrent',
+          name: 'Filme Exemplo 2024 2160p WEB-DL HDR10 10bit IMAX Atmos DD+ Dublado',
+          files: [{ id: 511,
+            name: 'Filme.Exemplo.2024.2160p.WEB-DL.HDR10.10bit.IMAX.Atmos.DD+.Dublado.mkv',
+            size: 92800000000 }]
+        }, {
+          id: 502, download_type: 'usenet',
+          name: 'Filme Exemplo 2024 2160p BLURAY REMUX DV HDR10 TrueHD Atmos 7.1 Dual',
+          files: [{ id: 512,
+            name: 'Filme.Exemplo.2024.2160p.BLURAY.REMUX.DV.HDR10.TrueHD.Atmos.7.1.Dual.mkv',
+            size: 86000000000 }]
+        }]);
+      }
+      if (opts.duplicateExtra) {
+        const dup = {
+          name: 'Filme Exemplo 2024 1080p Dublado',
+          files: [{ id: 611, name: 'Filme.Exemplo.2024.1080p.Dublado.mkv',
+                    size: 2000000000 }]
+        };
+        data = data.concat([
+          Object.assign({ id: 601, download_type: 'webdl' }, dup),
+          Object.assign({ id: 602, download_type: 'usenet' }, dup)
+        ]);
+      }
       if (opts.camExtra) {
         data = data.concat([{
           id: 301, download_type: 'torrent',
@@ -224,21 +263,31 @@ async function main() {
     assert.strictEqual(manifest.behaviorHints.configurationRequired, false);
   });
 
-  await test('configure: campos de senha, toggle PT-BR ligado, aviso', async () => {
+  await test('configure: chips, fallback, link em tempo real, aviso', async () => {
     const res = await call(handler, '/configure');
     assert.strictEqual(res.status, 200);
     assert.ok(res.body.indexOf('type="password"') >= 0);
     assert.ok(res.body.indexOf('torboxKey') >= 0);
     assert.ok(res.body.indexOf('tmdbKey') >= 0);
-    assert.ok(res.body.indexOf('onlyPtBrAudio') >= 0);
-    assert.ok(/id="onlyPtBrAudio"[^>]*checked/.test(res.body));
+    assert.ok(res.body.indexOf('Personalize sua experiência') >= 0);
+    assert.ok(res.body.indexOf('Qualidade de vídeo') >= 0);
+    assert.ok(res.body.indexOf('Idioma e áudio') >= 0);
+    assert.ok(res.body.indexOf('Fallback automático') >= 0);
+    assert.ok(res.body.indexOf('Tudo pronto para começar.') >= 0);
+    assert.ok(res.body.indexOf('Link personalizado') >= 0);
+    assert.ok(res.body.indexOf('Atualizado em tempo real') >= 0);
+    assert.ok(res.body.indexOf('#ff7a1a') >= 0);
+    assert.ok(res.body.indexOf('#0b0f14') >= 0);
+    assert.ok(/id="audioDubbed"[^>]*aria-pressed="true"/.test(res.body));
+    assert.ok(/id="audioSubtitled"[^>]*aria-pressed="false"/.test(res.body));
+    assert.ok(/id="includeCam"[^>]*aria-pressed="false"/.test(res.body));
     assert.ok(res.body.indexOf('Não compartilhe') >= 0);
-    assert.ok(res.body.indexOf('Copiar URL') >= 0);
+    assert.ok(res.body.indexOf('Copiar link manualmente') >= 0);
     assert.ok(res.body.indexOf('Testar TorBox') >= 0);
     assert.ok(res.body.indexOf('Testar TMDB') >= 0);
     assert.ok(res.body.indexOf('torbox.app/brand-kit/torbox-symbol.svg') >= 0);
     assert.ok(res.body.indexOf('Addon não oficial') >= 0);
-    assert.ok(res.body.indexOf('--green: #00e676') >= 0);
+    assert.ok(res.body.indexOf('linear-gradient(90deg,#ff8a00') >= 0);
   });
 
   await test('rewrite Vercel: __path preserva manifest/configure/configurado', async () => {
@@ -293,7 +342,8 @@ async function main() {
     assert.ok(streams[1].behaviorHints.filename.indexOf('2024.1080p.Dublado') >= 0);
     assert.ok(streams[3].behaviorHints.filename.indexOf('720p.Dublado') >= 0);
     const ranks = streams.map((st) =>
-      parseInt((st.name.match(/(\d+)p/) || [])[1], 10));
+      st.name.indexOf('4K') >= 0 ? 2160
+        : parseInt((st.name.match(/(\d+)p/) || [])[1], 10));
     assert.deepStrictEqual(ranks, ranks.slice().sort((a, b) => b - a));
     assert.ok(!streams.some((st) =>
       st.behaviorHints.filename.indexOf('1999') >= 0));
@@ -512,19 +562,24 @@ async function main() {
 
   await test('config nova: roundtrip completo das opcoes', async () => {
     const decoded = decodeConfig(configWith({
-      onlyPtBrAudio: false,
+      qualities: [1080, 720],
+      includeCam: false,
+      audioMode: 'both',
+      fallback: true,
       sortBy: 'audio',
-      minQuality: 720,
-      maxQuality: 1080,
       sources: { torrent: true, webdl: false, usenet: true },
-      excludeCam: true,
       maxStreams: 7,
-      strictYear: true
+      strictYear: true,
+      showSize: false
     }));
+    assert.deepStrictEqual(decoded.qualities, [1080, 720]);
+    assert.strictEqual(decoded.includeCam, false);
+    assert.strictEqual(decoded.excludeCam, true);
+    assert.strictEqual(decoded.audioMode, 'both');
+    assert.strictEqual(decoded.fallback, true);
     assert.strictEqual(decoded.onlyPtBrAudio, false);
     assert.strictEqual(decoded.sortBy, 'audio');
-    assert.strictEqual(decoded.minQuality, 720);
-    assert.strictEqual(decoded.maxQuality, 1080);
+    assert.strictEqual(decoded.showSize, false);
     assert.deepStrictEqual(decoded.sources,
       { torrent: true, webdl: false, usenet: true });
     assert.strictEqual(decoded.excludeCam, true);
@@ -538,13 +593,16 @@ async function main() {
     const decoded = decodeConfig(antiga);
     assert.strictEqual(decoded.onlyPtBrAudio, false);
     assert.strictEqual(decoded.sortBy, 'quality');
-    assert.strictEqual(decoded.minQuality, 0);
-    assert.strictEqual(decoded.maxQuality, 0);
+    assert.deepStrictEqual(decoded.qualities, [2160, 1080, 720, 480]);
+    assert.strictEqual(decoded.audioMode, 'both');
+    assert.strictEqual(decoded.fallback, false);
     assert.deepStrictEqual(decoded.sources,
       { torrent: true, webdl: true, usenet: true });
+    assert.strictEqual(decoded.includeCam, true); // CAM permitido como antes
     assert.strictEqual(decoded.excludeCam, false);
     assert.strictEqual(decoded.maxStreams, 20);
     assert.strictEqual(decoded.strictYear, false);
+    assert.strictEqual(decoded.showSize, true);
     // e continua funcionando no fluxo de stream
     const streams = await streamsFor(antiga);
     assert.strictEqual(streams.length, 6);
@@ -559,16 +617,14 @@ async function main() {
       maxStreams: 999
     })));
     assert.strictEqual(decoded.sortBy, 'quality');
-    assert.strictEqual(decoded.minQuality, 0);
-    assert.strictEqual(decoded.maxQuality, 0);
+    assert.deepStrictEqual(decoded.qualities, [2160, 1080]);
     assert.deepStrictEqual(decoded.sources,
       { torrent: true, webdl: true, usenet: true });
     assert.strictEqual(decoded.maxStreams, 30);
     const conflito = decodeConfig(rawConfig(Object.assign({}, baseConfig, {
       minQuality: 2160, maxQuality: 720, maxStreams: 0
     })));
-    assert.strictEqual(conflito.minQuality, 2160);
-    assert.strictEqual(conflito.maxQuality, 0);
+    assert.deepStrictEqual(conflito.qualities, [2160]);
     assert.strictEqual(conflito.maxStreams, 1);
   });
 
@@ -581,7 +637,7 @@ async function main() {
   await test('maxQuality 1080: 2160p fica fora', async () => {
     const streams = await streamsFor(configWith({ maxQuality: 1080 }));
     assert.strictEqual(streams.length, 3);
-    assert.ok(streams.every((st) => st.name.indexOf('2160p') < 0));
+    assert.ok(streams.every((st) => st.name.indexOf('4K') < 0));
   });
 
   await test('excludeCam: CAMRip fora so quando ligado', async () => {
@@ -635,40 +691,149 @@ async function main() {
     const res = await call(handler,
       '/' + config + '/debug/stream/movie/tt1111111.json');
     const debug = JSON.parse(res.body);
-    assert.strictEqual(debug.configAplicada.minQuality, 1080);
+    assert.deepStrictEqual(debug.configAplicada.qualities, [2160, 1080]);
     assert.strictEqual(debug.configAplicada.sortBy, 'size');
     assert.ok(res.body.indexOf('chave-torbox-inventada') < 0);
     const abaixo = debug.candidatosProximos.find((c) =>
       c.arquivo.indexOf('720p.Dublado') >= 0);
     assert.ok(abaixo);
     assert.strictEqual(abaixo.incluido, false);
-    assert.ok(abaixo.motivos.join(' ').indexOf('abaixo do mínimo') >= 0);
+    assert.ok(abaixo.motivos.join(' ').indexOf('não selecionada') >= 0);
   });
 
-  await test('configure profissional: secoes e novos campos', async () => {
+  await test('configure novo visual: secoes recolhiveis e campos', async () => {
     const res = await call(handler, '/configure');
     const html = res.body;
-    ['Conta e chaves', 'Áudio e qualidade', 'Biblioteca', 'Resultados',
-     'Gerar instalação'].forEach((section) => {
-      assert.ok(html.indexOf(section) >= 0, section);
+    ['Conta e chaves', 'Personalize sua experiência', 'Qualidade de vídeo',
+     'Idioma e áudio', 'Fallback automático', 'Catálogos',
+     'Configurações avançadas', 'Tudo pronto para começar.',
+     'Mostra alternativas se a sua preferência não estiver disponível.',
+     'Instalar no Stremio', 'Copiar link manualmente'].forEach((text) => {
+      assert.ok(html.indexOf(text) >= 0, text);
     });
-    ['torboxKey', 'tmdbKey', 'onlyPtBrAudio', 'sortBy', 'minQuality',
-     'maxQuality', 'sourceTorrent', 'sourceWebdl', 'sourceUsenet',
-     'excludeCam', 'strictYear', 'maxStreams', 'testTorbox', 'testTmdb',
-     'testResult', 'generate', 'result', 'installUrl', 'copy',
-     'installStremio', 'importUrl', 'importConfig', 'formError',
-     'toggleTorboxKey', 'toggleTmdbKey'].forEach((id) => {
+    ['torboxKey', 'tmdbKey', 'includeCam', 'audioDubbed', 'audioSubtitled',
+     'fallback', 'sortBy', 'sourceTorrent', 'sourceWebdl', 'sourceUsenet',
+     'strictYear', 'showSize', 'maxStreams', 'testTorbox', 'testTmdb',
+     'testResult', 'installUrl', 'copy', 'installStremio', 'copyManual',
+     'importUrl', 'importBtn', 'formError', 'selectedCounter',
+     'summaryQualities', 'summaryAudios'].forEach((id) => {
       assert.ok(html.indexOf('id="' + id + '"') >= 0, id);
     });
-    assert.ok(/id="onlyPtBrAudio"[^>]*checked/.test(html));
-    assert.ok(/id="sourceTorrent"[^>]*checked/.test(html));
+    assert.ok(html.indexOf('<details') >= 0);
+    assert.ok(html.indexOf('data-quality="2160"') >= 0);
+    assert.ok(html.indexOf('🇧🇷 Dublado') >= 0);
+    assert.ok(/id="showSize"[^>]*checked/.test(html));
     assert.ok(/id="maxStreams"[^>]*value="20"/.test(html));
-    assert.ok(html.indexOf('Instalar no Stremio') >= 0);
     assert.ok(html.indexOf('stremio://') >= 0);
     assert.ok(html.indexOf('https://torbox.app') >= 0);
     assert.ok(html.indexOf('themoviedb.org/settings/api') >= 0);
     assert.ok(html.indexOf('localStorage') < 0);
     assert.ok(html.indexOf('alert(') < 0);
+  });
+
+  await test('qualities: so chips selecionados; Auto entra sempre', async () => {
+    const streams = await streamsFor(configWith({ qualities: [720] }));
+    assert.strictEqual(streams.length, 1);
+    assert.ok(streams[0].behaviorHints.filename.indexOf('720p') >= 0);
+    const auto = _internals.evaluateCandidate(
+      { downloadType: 'torrent', sourceId: 1, fileId: 1,
+        torrentName: 'Filme Exemplo Dublado',
+        fileName: 'Filme.Exemplo.Dublado.mkv', size: 1 },
+      { titles: ['Filme Exemplo'], year: '2024' },
+      'movie', null, null, { qualities: [720] });
+    assert.strictEqual(auto.included, true);
+  });
+
+  await test('includeCam false: CAM fora; config antiga mantem CAM', async () => {
+    const semCam = await streamsFor(
+      configWith({ includeCam: false }), { camExtra: true });
+    assert.ok(!semCam.some((st) =>
+      st.behaviorHints.filename.indexOf('CAMRip') >= 0));
+    const antiga = rawConfig(Object.assign({}, baseConfig,
+      { onlyPtBrAudio: true }));
+    const comCam = await streamsFor(antiga, { camExtra: true });
+    assert.ok(comCam.some((st) =>
+      st.behaviorHints.filename.indexOf('CAMRip') >= 0));
+  });
+
+  await test('audioMode/fallback: sem PT-BR, fallback decide', async () => {
+    const semFallback = await streamsFor(
+      configWith({ audioMode: 'dubbed', fallback: false }),
+      { legendadoOnly: true });
+    assert.strictEqual(semFallback.length, 0);
+    const comFallback = await streamsFor(
+      configWith({ audioMode: 'dubbed', fallback: true }),
+      { legendadoOnly: true });
+    assert.strictEqual(comFallback.length, 2);
+    // com PT-BR disponivel, fallback nao mistura legendado
+    const preferido = await streamsFor(
+      configWith({ audioMode: 'dubbed', fallback: true }));
+    assert.strictEqual(preferido.length, 4);
+    const ambos = await streamsFor(
+      configWith({ audioMode: 'both' }), { legendadoOnly: true });
+    assert.strictEqual(ambos.length, 2);
+    const soLegendado = await streamsFor(
+      configWith({ audioMode: 'subtitled' }), { legendadoOnly: true });
+    assert.strictEqual(soLegendado.length, 2);
+  });
+
+  await test('showSize false: titulo e metadados sem tamanho', async () => {
+    const streams = await streamsFor(configWith({ showSize: false }));
+    assert.ok(streams.length > 0);
+    assert.ok(streams.every((st) => st.title.indexOf('📦') < 0));
+    assert.ok(streams.every((st) =>
+      st.behaviorHints.videoSize === undefined));
+    const comTamanho = await streamsFor(configWith({}));
+    assert.ok(comTamanho[0].title.indexOf('📦') >= 0);
+  });
+
+  await test('formato do cartao: 4K WEB-DL HDR10 IMAX Atmos DD+ dublado', async () => {
+    const streams = await streamsFor(configWith({}), { fancyExtra: true });
+    const web = streams.find((st) =>
+      st.behaviorHints.filename.indexOf('WEB-DL') >= 0);
+    assert.strictEqual(web.name, '🌸 4K');
+    const lines = web.title.split('\n');
+    assert.strictEqual(lines[0], 'WEB-DL • Torrent');
+    assert.strictEqual(lines[1], '☀️ HDR10 • 10bit • IMAX 🔊 Atmos • DD+');
+    assert.ok(lines[2].indexOf('📦 ') === 0);
+    assert.strictEqual(lines[3], '🗣️ 🇧🇷 Dublado');
+    assert.strictEqual(web.description, web.title);
+  });
+
+  await test('formato do cartao: BLURAY REMUX DV TrueHD Atmos dual', async () => {
+    const streams = await streamsFor(configWith({}), { fancyExtra: true });
+    const remux = streams.find((st) =>
+      st.behaviorHints.filename.indexOf('REMUX') >= 0);
+    assert.strictEqual(remux.name, '🌸 4K');
+    const lines = remux.title.split('\n');
+    assert.strictEqual(lines[0], 'BLURAY REMUX • Usenet');
+    assert.strictEqual(lines[1],
+      '☀️ Dolby Vision • HDR10 🔊 Atmos • TrueHD • 7.1');
+    assert.strictEqual(lines[3], '🗣️ 🇧🇷 Dublado 💬 Legendado');
+  });
+
+  await test('formato simples 1080p dublado, sem inventar detalhes', async () => {
+    const streams = await streamsFor(configWith({}));
+    const simples = streams.find((st) =>
+      st.behaviorHints.filename ===
+        'Filme.Exemplo.2024.1080p.Dublado.mkv');
+    assert.strictEqual(simples.name, '🌸 1080p');
+    assert.ok(simples.title.indexOf('☀️') < 0);
+    assert.ok(simples.title.indexOf('🔊') < 0);
+    assert.ok(simples.title.indexOf('🗣️ 🇧🇷 Dublado') >= 0);
+    const details = _internals.parseStreamDetails(
+      'Filme.2160p.WEB-DL.HDR10+.DDP5.1.mkv');
+    assert.deepStrictEqual(details.video, ['HDR10+']);
+    assert.deepStrictEqual(details.audio, ['DD+', '5.1']);
+  });
+
+  await test('dedupe: mesmo arquivo de tipos diferentes aparece uma vez', async () => {
+    const streams = await streamsFor(
+      configWith({}), { allTypes: true, duplicateExtra: true });
+    const iguais = streams.filter((st) =>
+      st.behaviorHints.filename ===
+        'Filme.Exemplo.2024.1080p.Dublado.mkv');
+    assert.strictEqual(iguais.length, 1);
   });
 
   await test('OPTIONS responde CORS', async () => {

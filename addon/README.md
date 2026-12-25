@@ -60,47 +60,72 @@ servidor: tudo vai codificado na URL de instalação gerada no final.
    enviado para o servidor. É o jeito de ajustar uma opção sem redigitar as
    chaves.
 
-### Áudio e qualidade
+### Personalize sua experiência
 
-- **Somente áudio PT-BR** (ligado por padrão): só arquivos cujo nome indique
-  dublado, PT-BR, português ou dual. Só legendado ou sem marcação fica fora.
-- **Qualidade mínima** (sem mínimo, 480p, 720p, 1080p ou 2160p): arquivos
-  abaixo da resolução escolhida — ou sem resolução no nome — ficam de fora.
-- **Qualidade máxima** (sem limite, até 720p, 1080p ou 2160p): útil para
-  economizar internet ou se o aparelho não roda 4K bem. A mínima não pode
-  ser maior que a máxima.
-- **Excluir CAM/TS** (desligado por padrão): esconde gravações de cinema
-  (CAMRip, HDCAM, TS, telesync), mesmo com resolução alta no nome.
+- **Qualidade de vídeo** (chips 4K, 1080p, 720p e 480p, todos marcados por
+  padrão): só entram as resoluções selecionadas. Resoluções intermediárias
+  caem na faixa abaixo (1440p conta como 1080p, 576p como 480p) e arquivo
+  **sem resolução no nome entra sempre**, porque não dá para saber.
+- **CAM/TS** (desmarcado na página): marque para permitir gravações de
+  cinema (CAMRip, HDCAM, TS, telesync). URLs antigas, geradas antes desta
+  opção, continuam permitindo CAM como antes.
+- **Idioma e áudio**: **🇧🇷 Dublado** (marcado por padrão) é somente áudio
+  PT-BR; **Dublado + Legendado** aceita os dois; só **Legendado** desliga o
+  filtro PT-BR. Pelo menos um precisa ficar marcado.
+- **Fallback automático** (desligado por padrão): com só Dublado marcado e
+  nenhum arquivo PT-BR para o título, mostra as alternativas legendadas ou
+  sem marcação em vez de lista vazia.
 
-### Biblioteca
+### Catálogos
 
-- **Torrents**, **Web downloads** e **Usenet** (todos ligados por padrão):
-  de quais partes da sua conta o addon pode puxar arquivos. Pelo menos uma
-  precisa ficar ligada.
-- **Ano rigoroso — filmes** (desligado por padrão): exige o ano exato do
-  filme no nome do arquivo. Reduz nomes errados e remakes, mas pode
-  esconder arquivos sem ano no nome.
+Seção recolhível com **Torrents**, **Web downloads** e **Usenet** (todos
+marcados por padrão): de quais partes da sua conta o addon pode puxar
+arquivos. Pelo menos um precisa ficar marcado.
 
-### Resultados
+### Configurações avançadas
 
 - **Ordenar fontes por**: *Melhor qualidade primeiro* (padrão; resolução e
   fonte, Remux/BluRay/WEB antes de CAM), *Áudio PT-BR primeiro* (dublado
   explícito antes do dual, depois qualidade) ou *Maior arquivo primeiro*
   (depois qualidade).
 - **Máximo de fontes por título**: de 1 a 30, padrão 20.
+- **Ano rigoroso em filmes** (desligado por padrão): exige o ano exato do
+  filme no nome do arquivo.
+- **Mostrar tamanho do arquivo** (ligado por padrão): exibe o tamanho de
+  cada fonte na lista.
+
+### Como as fontes aparecem
+
+Cada fonte vira um cartão com os detalhes extraídos do nome do arquivo,
+sem inventar o que não estiver nele:
+
+```
+🌸 4K
+WEB-DL • Torrent
+☀️ HDR10 • 10bit • IMAX 🔊 Atmos • DD+
+📦 86.5 GB
+🗣️ 🇧🇷 Dublado
+```
+
+Resolução, tipo de fonte (BLURAY REMUX, WEB-DL, CAM...), HDR/Dolby Vision,
+10bit, IMAX, áudio (Atmos, TrueHD, DTS-HD MA, DD+...) e canais aparecem só
+quando estão no nome. Dual vira "Dublado + Legendado"; sem marcação de
+idioma, a linha some. O mesmo arquivo repetido em torrent/web/usenet
+aparece uma vez só.
 
 ### Gerar instalação
 
-1. Toque em **Gerar URL de instalação**. Se faltar alguma chave, se todas
-   as origens estiverem desligadas ou se as qualidades se contradisserem, a
-   página mostra o erro na hora, sem gerar URL quebrada.
-2. Toque em **Copiar URL** e cole no Nuvio em
-   **Settings → Content & Discovery → Addons** (a URL termina em
-   `/manifest.json`). Ou toque em **Instalar no Stremio**, se ele estiver
-   instalado no aparelho.
-3. Mudou de ideia sobre alguma opção? Importe a URL atual, ajuste e gere
-   uma URL nova — e troque a antiga no Nuvio. URLs geradas antes destas
-   opções continuam funcionando, com os padrões acima.
+O cartão final mostra o resumo das escolhas e o **link personalizado**,
+atualizado em tempo real conforme você mexe nas opções. Cole as chaves,
+toque em **Copiar** e cole no Nuvio em
+**Settings → Content & Discovery → Addons** (o link termina em
+`/manifest.json`), ou toque em **Instalar no Stremio**. Se faltar alguma
+chave ou seleção, a página avisa na hora, sem gerar link quebrado.
+
+Mudou de ideia sobre alguma opção? Importe o link atual, ajuste e copie o
+link novo — e troque o antigo no Nuvio. Links gerados antes destas opções
+continuam funcionando: `onlyPtBrAudio`, qualidade mínima/máxima e
+"excluir CAM" antigos são convertidos para os chips novos.
 
 Depois é só abrir um filme ou episódio que já esteja na sua biblioteca do
 TorBox — ele aparece na lista de fontes.
