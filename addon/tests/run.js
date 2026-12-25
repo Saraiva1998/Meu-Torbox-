@@ -1,0 +1,381 @@
+'use strict';
+
+// Testes offline: fetch mockado, dados inventados, nenhuma chave real.
+const assert = require('assert');
+const {
+  createHandler, encodeConfig, decodeConfig, _internals
+} = require('../lib/addon');
+
+const CONFIG = encodeConfig({
+  torboxKey: 'chave-torbox-inventada',
+  tmdbKey: 'chave-tmdb-inventada',
+  onlyPtBrAudio: true
+});
+const CONFIG_OFF = encodeConfig({
+  torboxKey: 'chave-torbox-inventada',
+  tmdbKey: 'chave-tmdb-inventada',
+  onlyPtBrAudio: false
+});
+
+function jsonResponse(body, ok) {
+  return {
+    ok: ok !== false,
+    status: ok === false ? 500 : 200,
+    json: async () => body
+  };
+}
+
+const TORRENTS = [
+  {
+    id: 1,
+    name: 'Filme Exemplo 2024 1080p Dublado',
+    files: [{ id: 11, name: 'Filme.Exemplo.2024.1080p.Dublado.mkv', size: 2000000000 }]
+  },
+  {
+    id: 2,
+    name: 'Filme Exemplo 2024 2160p Dual Audio',
+    files: [{ id: 21, name: 'Filme.Exemplo.2024.2160p.Dual.mkv', size: 8000000000 }]
+  },
+  {
+    id: 3,
+    name: 'Filme Exemplo 2024 1080p Legendado',
+    files: [{ id: 31, name: 'Filme.Exemplo.2024.1080p.Legendado.mkv', size: 2000000000 }]
+  },
+  {
+    id: 4,
+    name: 'Filme Exemplo 2024 720p',
+    files: [{ id: 41, name: 'Filme.Exemplo.2024.720p.mkv', size: 900000000 }]
+  },
+  {
+    id: 5,
+    name: 'Outra Coisa 2024 1080p Dublado',
+    files: [{ id: 51, name: 'Outra.Coisa.2024.1080p.Dublado.mkv', size: 1000000000 }]
+  },
+  {
+    id: 6,
+    name: 'Serie Exemplo S01 1080p Dublado',
+    files: [
+      { id: 61, name: 'Serie.Exemplo.S01E02.1080p.Dublado.mkv', size: 700000000 },
+      { id: 62, name: 'Serie.Exemplo.S01E03.1080p.Dublado.mkv', size: 700000000 }
+    ]
+  },
+  {
+    id: 8,
+    name: 'Filme Exemplo 720p Dublado',
+    files: [{ id: 81, name: 'Filme.Exemplo.720p.Dublado.mkv', size: 800000000 }]
+  },
+  {
+    id: 9,
+    name: 'Titulo Traduzido 2024 1080p Dublado',
+    files: [{ id: 91, name: 'Titulo.Traduzido.2024.1080p.Dublado.mkv', size: 1500000000 }]
+  },
+  {
+    id: 10,
+    name: 'Filme Exemplo 1999 1080p Dublado',
+    files: [{ id: 101, name: 'Filme.Exemplo.1999.1080p.Dublado.mkv', size: 2000000000 }]
+  },
+  {
+    id: 11,
+    name: 'Serie Exemplo Dublado',
+    files: [
+      { id: 111, name: 'Serie Exemplo - 12 [1080p] Dublado.mkv', size: 700000000 },
+      { id: 112, name: 'Serie.Exemplo.Ep.13.Dublado.mkv', size: 700000000 }
+    ]
+  },
+  {
+    id: 7,
+    name: 'Filme Exemplo 2024 poster',
+    files: [{ id: 71, name: 'Filme.Exemplo.2024.Dublado.jpg', size: 1000 }]
+  }
+];
+
+function makeFetch(options) {
+  const opts = options || {};
+  return async function fetchMock(url) {
+    const u = String(url);
+    if (u.indexOf('/alternative_titles') >= 0) {
+      return jsonResponse({ results: [{ title: 'Titulo Alternativo' }] });
+    }
+    if (u.indexOf('/translations') >= 0) {
+      return jsonResponse({
+        translations: [{ data: { title: 'Titulo Traduzido' } }]
+      });
+    }
+    if (u.indexOf('/configuration') >= 0) {
+      if (opts.tmdbError) return jsonResponse({}, false);
+      return jsonResponse({ images: {} });
+    }
+    if (u.indexOf('api.themoviedb.org/3/find/') >= 0) {
+      if (opts.tmdbError) return jsonResponse({}, false);
+      if (u.indexOf('tt1111111') >= 0) {
+        const english = u.indexOf('language=en-US') >= 0;
+        return jsonResponse({
+          movie_results: [{
+            id: 4242,
+            title: english ? 'Example Movie' : 'Filme Exemplo',
+            original_title: 'Example Movie',
+            release_date: '2024-05-01'
+          }],
+          tv_results: []
+        });
+      }
+      return jsonResponse({
+        movie_results: [],
+        tv_results: [{
+          id: 777,
+          name: 'Serie Exemplo', original_name: 'Example Series',
+          first_air_date: '2023-01-01'
+        }]
+      });
+    }
+    if (u.indexOf('/torrents/mylist') >= 0) {
+      if (opts.torboxError) return jsonResponse({}, false);
+      return jsonResponse({ success: true, data: TORRENTS });
+    }
+    if (u.indexOf('/torrents/requestdl') >= 0) {
+      const fileId = (u.match(/file_id=(\d+)/) || [])[1];
+      return jsonResponse({
+        success: true,
+        data: 'https://cdn.exemplo.invalid/arquivo-' + fileId + '.mkv'
+      });
+    }
+    return jsonResponse({}, false);
+  };
+}
+
+async function call(handler, path, method, body) {
+  const req = { url: path, method: method || 'GET', headers: {}, body: body };
+  const res = {
+    status: null,
+    headers: null,
+    body: '',
+    writeHead(status, headers) {
+      this.status = status;
+      this.headers = headers;
+    },
+    end(body) {
+      this.body = body || '';
+    }
+  };
+  await handler(req, res);
+  return res;
+}
+
+async function main() {
+  let passed = 0;
+  async function test(name, fn) {
+    await fn();
+    passed++;
+    console.log('ok - ' + name);
+  }
+
+  const handler = createHandler({ fetchImpl: makeFetch() });
+
+  await test('manifest base: stream movie/series, configurable, CORS', async () => {
+    const res = await call(handler, '/manifest.json');
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.headers['Access-Control-Allow-Origin'], '*');
+    assert.strictEqual(res.headers['Cache-Control'], 'no-store');
+    const manifest = JSON.parse(res.body);
+    assert.deepStrictEqual(manifest.types, ['movie', 'series']);
+    assert.deepStrictEqual(manifest.idPrefixes, ['tt']);
+    assert.deepStrictEqual(manifest.catalogs, []);
+    assert.strictEqual(manifest.resources[0].name, 'stream');
+    assert.strictEqual(manifest.behaviorHints.configurable, true);
+    assert.strictEqual(manifest.behaviorHints.configurationRequired, true);
+  });
+
+  await test('manifest configurado: configurationRequired false', async () => {
+    const res = await call(handler, '/' + CONFIG + '/manifest.json');
+    const manifest = JSON.parse(res.body);
+    assert.strictEqual(manifest.behaviorHints.configurationRequired, false);
+  });
+
+  await test('configure: campos de senha, toggle PT-BR ligado, aviso', async () => {
+    const res = await call(handler, '/configure');
+    assert.strictEqual(res.status, 200);
+    assert.ok(res.body.indexOf('type="password"') >= 0);
+    assert.ok(res.body.indexOf('torboxKey') >= 0);
+    assert.ok(res.body.indexOf('tmdbKey') >= 0);
+    assert.ok(res.body.indexOf('onlyPtBrAudio') >= 0);
+    assert.ok(/id="onlyPtBrAudio"[^>]*checked/.test(res.body));
+    assert.ok(res.body.indexOf('Não compartilhe') >= 0);
+    assert.ok(res.body.indexOf('Copiar URL') >= 0);
+    assert.ok(res.body.indexOf('Testar TorBox') >= 0);
+    assert.ok(res.body.indexOf('Testar TMDB') >= 0);
+  });
+
+  await test('config encode/decode ida e volta, padrao PT-BR ligado', async () => {
+    const decoded = decodeConfig(CONFIG);
+    assert.strictEqual(decoded.torboxKey, 'chave-torbox-inventada');
+    assert.strictEqual(decoded.onlyPtBrAudio, true);
+    assert.strictEqual(decodeConfig(CONFIG_OFF).onlyPtBrAudio, false);
+    assert.strictEqual(decodeConfig('lixo!!!'), null);
+    assert.strictEqual(decodeConfig(''), null);
+  });
+
+  await test('audioPtBrScore: dublado/pt-br=2, dual=1, legendado/sem=0', async () => {
+    assert.strictEqual(_internals.audioPtBrScore('Filme Dublado 1080p'), 2);
+    assert.strictEqual(_internals.audioPtBrScore('Filme PT-BR'), 2);
+    assert.strictEqual(_internals.audioPtBrScore('Filme Dual Audio'), 1);
+    assert.strictEqual(_internals.audioPtBrScore('Filme Legendado'), 0);
+    assert.strictEqual(_internals.audioPtBrScore('Filme 1080p'), 0);
+    // marcacao de audio no torrent pai tambem conta
+    const viaPai = _internals.evaluateCandidate(
+      { torrentId: 1, fileId: 1, torrentName: 'Filme Exemplo 2024 Dublado',
+        fileName: 'Filme.Exemplo.2024.1080p.mkv', size: 1 },
+      { titles: ['Filme Exemplo'], year: '2024' }, 'movie', null, null, true);
+    assert.strictEqual(viaPai.included, true);
+  });
+
+  await test('filme: dublado entra, dual depois, legendado/sem fora', async () => {
+    const res = await call(
+      handler, '/' + CONFIG + '/stream/movie/tt1111111.json');
+    assert.strictEqual(res.status, 200);
+    const streams = JSON.parse(res.body).streams;
+    // dublado c/ ano, titulo traduzido, dublado sem ano, dual
+    assert.strictEqual(streams.length, 4);
+    assert.ok(streams[0].behaviorHints.filename.indexOf('2024.1080p.Dublado') >= 0);
+    assert.ok(streams[3].behaviorHints.filename.indexOf('Dual') >= 0);
+    assert.ok(!streams.some((st) =>
+      st.behaviorHints.filename.indexOf('1999') >= 0));
+    assert.ok(streams[0].url.indexOf('cdn.exemplo.invalid') >= 0);
+    assert.ok(streams[0].url.indexOf('chave-torbox') < 0);
+    assert.strictEqual(streams[0].behaviorHints.videoSize, 2000000000);
+  });
+
+  await test('filtro desligado: legendado e sem marcacao entram', async () => {
+    const res = await call(
+      handler, '/' + CONFIG_OFF + '/stream/movie/tt1111111.json');
+    const streams = JSON.parse(res.body).streams;
+    assert.strictEqual(streams.length, 6);
+  });
+
+  await test('filme sem ano no arquivo casa; titulo traduzido casa', async () => {
+    const res = await call(
+      handler, '/' + CONFIG + '/stream/movie/tt1111111.json');
+    const names = JSON.parse(res.body).streams
+      .map((st) => st.behaviorHints.filename);
+    assert.ok(names.indexOf('Filme.Exemplo.720p.Dublado.mkv') >= 0);
+    assert.ok(names.indexOf('Titulo.Traduzido.2024.1080p.Dublado.mkv') >= 0);
+    // com ano igual ranqueia antes do sem ano
+    assert.ok(names.indexOf('Filme.Exemplo.2024.1080p.Dublado.mkv') <
+      names.indexOf('Filme.Exemplo.720p.Dublado.mkv'));
+  });
+
+  await test('serie: S01E02 encontrado, outro episodio fora (id encoded)', async () => {
+    const videoId = encodeURIComponent('tt2222222:1:2');
+    const res = await call(
+      handler, '/' + CONFIG + '/stream/series/' + videoId + '.json');
+    const streams = JSON.parse(res.body).streams;
+    assert.strictEqual(streams.length, 1);
+    assert.ok(streams[0].behaviorHints.filename.indexOf('S01E02') >= 0);
+  });
+
+  await test('sem config valida: streams vazios, sem 500', async () => {
+    const semConfig = await call(handler, '/stream/movie/tt1111111.json');
+    assert.deepStrictEqual(JSON.parse(semConfig.body), { streams: [] });
+    const invalida = await call(
+      handler, '/config-invalida/stream/movie/tt1111111.json');
+    assert.strictEqual(invalida.status, 200);
+    assert.deepStrictEqual(JSON.parse(invalida.body), { streams: [] });
+  });
+
+  await test('erro TorBox retorna vazio', async () => {
+    const h = createHandler({ fetchImpl: makeFetch({ torboxError: true }) });
+    const res = await call(h, '/' + CONFIG + '/stream/movie/tt1111111.json');
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), { streams: [] });
+  });
+
+  await test('erro TMDB retorna vazio', async () => {
+    const h = createHandler({ fetchImpl: makeFetch({ tmdbError: true }) });
+    const res = await call(h, '/' + CONFIG + '/stream/movie/tt1111111.json');
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(JSON.parse(res.body), { streams: [] });
+  });
+
+  await test('anime: episodio absoluto casa ( - 12 e Ep.13)', async () => {
+    const ep12 = await call(handler,
+      '/' + CONFIG + '/stream/series/' +
+      encodeURIComponent('tt2222222:1:12') + '.json');
+    const s12 = JSON.parse(ep12.body).streams;
+    assert.strictEqual(s12.length, 1);
+    assert.ok(s12[0].behaviorHints.filename.indexOf('- 12') >= 0);
+    const ep13 = await call(handler,
+      '/' + CONFIG + '/stream/series/' +
+      encodeURIComponent('tt2222222:1:13') + '.json');
+    const s13 = JSON.parse(ep13.body).streams;
+    assert.strictEqual(s13.length, 1);
+    assert.ok(s13[0].behaviorHints.filename.indexOf('Ep.13') >= 0);
+  });
+
+  await test('episodio errado nao casa (explicito nem absoluto)', async () => {
+    const res = await call(handler,
+      '/' + CONFIG + '/stream/series/' +
+      encodeURIComponent('tt2222222:1:3') + '.json');
+    const streams = JSON.parse(res.body).streams;
+    assert.strictEqual(streams.length, 1);
+    assert.ok(streams[0].behaviorHints.filename.indexOf('S01E03') >= 0);
+  });
+
+  await test('debug explica exclusao por audio e nao vaza chave', async () => {
+    const res = await call(handler,
+      '/' + CONFIG + '/debug/stream/movie/tt1111111.json');
+    assert.strictEqual(res.status, 200);
+    assert.ok(res.body.indexOf('chave-torbox-inventada') < 0);
+    assert.ok(res.body.indexOf('cdn.exemplo.invalid') < 0);
+    const debug = JSON.parse(res.body);
+    assert.strictEqual(debug.ok, true);
+    assert.strictEqual(debug.tituloResolvido, 'Filme Exemplo');
+    assert.ok(debug.variantesTentadas.indexOf('Example Movie') >= 0);
+    assert.ok(debug.variantesTentadas.indexOf('Titulo Traduzido') >= 0);
+    assert.ok(debug.totalTorrents >= 10);
+    assert.ok(debug.totalVideos >= 10);
+    const legendado = debug.candidatosProximos.find((c) =>
+      c.arquivo.indexOf('Legendado') >= 0);
+    assert.ok(legendado);
+    assert.strictEqual(legendado.incluido, false);
+    assert.ok(legendado.motivos.join(' ').indexOf('áudio sem marcação PT-BR') >= 0);
+    assert.strictEqual(debug.streamsQueSeriamRetornados.length, 4);
+  });
+
+  await test('teste de conexao TorBox/TMDB ok, sem devolver chave', async () => {
+    const torbox = await call(handler, '/test/torbox', 'POST',
+      { torboxKey: 'chave-torbox-inventada' });
+    const torboxBody = JSON.parse(torbox.body);
+    assert.strictEqual(torboxBody.ok, true);
+    assert.ok(torboxBody.torrents >= 10);
+    assert.ok(torboxBody.videoFiles >= 10);
+    assert.ok(torbox.body.indexOf('chave-torbox-inventada') < 0);
+    const tmdb = await call(handler, '/test/tmdb', 'POST',
+      { tmdbKey: 'chave-tmdb-inventada' });
+    assert.strictEqual(JSON.parse(tmdb.body).ok, true);
+    assert.ok(tmdb.body.indexOf('chave-tmdb-inventada') < 0);
+  });
+
+  await test('teste de conexao com erro retorna ok=false', async () => {
+    const h = createHandler({
+      fetchImpl: makeFetch({ torboxError: true, tmdbError: true })
+    });
+    const torbox = await call(h, '/test/torbox', 'POST',
+      { torboxKey: 'chave-torbox-inventada' });
+    assert.strictEqual(JSON.parse(torbox.body).ok, false);
+    const tmdb = await call(h, '/test/tmdb', 'POST',
+      { tmdbKey: 'chave-tmdb-inventada' });
+    assert.strictEqual(JSON.parse(tmdb.body).ok, false);
+  });
+
+  await test('OPTIONS responde CORS', async () => {
+    const res = await call(handler, '/manifest.json', 'OPTIONS');
+    assert.strictEqual(res.status, 204);
+    assert.strictEqual(res.headers['Access-Control-Allow-Origin'], '*');
+  });
+
+  console.log(passed + ' testes passaram.');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
