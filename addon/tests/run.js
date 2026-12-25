@@ -886,6 +886,17 @@ async function main() {
     assert.strictEqual(_internals.audioTier('Filme.Dublado.1080p.mkv'), 3);
   });
 
+  await test('multi-audio: WEB-DL tem prioridade dentro do grupo', async () => {
+    const multiWebDl720 = { audioTier: 1, audioScore: 1, isWebDl: true,
+      qualityRank: 720, sourceRank: 3, size: 100, yearScore: 1, titleScore: 3 };
+    const multiBluray4k = { audioTier: 1, audioScore: 1, isWebDl: false,
+      qualityRank: 2160, sourceRank: 4, size: 900, yearScore: 1, titleScore: 3 };
+    const sorted = [multiBluray4k, multiWebDl720]
+      .sort(function (a, b) { return _internals.sortMatches(a, b, 'quality'); });
+    assert.strictEqual(sorted[0], multiWebDl720);
+    assert.strictEqual(sorted[1], multiBluray4k);
+  });
+
   await test('cache: segunda busca reaproveita TMDB e lista TorBox', async () => {
     let listCalls = 0;
     let findCalls = 0;

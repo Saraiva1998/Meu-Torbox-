@@ -159,7 +159,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.6.3',
+    version: '1.6.4',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -1158,6 +1158,7 @@ function evaluateCandidate(candidate, meta, type, season, episode, options) {
   candidate.matchedTitle = title.matchedTitle;
   candidate.audioScore = audioPtBrScore(combined);
   candidate.audioTier = audioTier(combined);
+  candidate.isWebDl = /\b(web[ ._-]?dl|webdl)\b/i.test(combined);
   const quality = parseQuality(combined);
   candidate.qualityRank = quality.rank;
   candidate.sourceRank = quality.sourceRank;
@@ -1567,8 +1568,17 @@ function sortMatches(a, b, sortBy) {
     const t = tier(c);
     return t >= 2 ? 2 : t;
   };
+  const multiWebDl = function () {
+    if (tier(a) === 1 && tier(b) === 1 &&
+        !!a.isWebDl !== !!b.isWebDl) {
+      return a.isWebDl ? -1 : 1;
+    }
+    return 0;
+  };
   if (sortBy === 'audio') {
     if (tier(b) !== tier(a)) return tier(b) - tier(a);
+    const mw = multiWebDl();
+    if (mw) return mw;
     const q = byQuality();
     if (q) return q;
   } else if (sortBy === 'size') {
@@ -1578,6 +1588,8 @@ function sortMatches(a, b, sortBy) {
     if (tier(b) !== tier(a)) return tier(b) - tier(a);
   } else {
     if (group(b) !== group(a)) return group(b) - group(a);
+    const mw = multiWebDl();
+    if (mw) return mw;
     const q = byQuality();
     if (q) return q;
     if (tier(b) !== tier(a)) return tier(b) - tier(a);
