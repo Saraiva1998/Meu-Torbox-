@@ -157,7 +157,7 @@ function buildManifest(configured) {
   return {
     id: 'torbox-library-addon',
     name: ADDON_NAME,
-    version: '1.5.5',
+    version: '1.5.6',
     description:
       'Reproduz no Nuvio apenas arquivos de vídeo que já estão na sua ' +
       'biblioteca TorBox (torrents, web downloads e usenet), somente ' +
@@ -466,9 +466,11 @@ function configureHtml() {
     <a id="installStremio" class="primary" href="#" aria-disabled="true">Instalar no Stremio →</a>
     <a id="copyManual" class="manual" href="#">Copiar link manualmente</a>
     <a id="resetPrefs" class="manual" href="#">Restaurar opções padrão</a>
-    <p class="hint" style="text-align:center">Suas opções ficam salvas
-      neste navegador para configurações futuras. Suas chaves nunca são
-      salvas.</p>
+    <a id="clearKeys" class="manual" href="#">Apagar chaves salvas</a>
+    <p class="hint" style="text-align:center">Suas opções e suas chaves
+      ficam salvas somente neste navegador, para já virem preenchidas
+      nas próximas configurações. Quem tiver acesso a este aparelho
+      pode vê-las — use “Apagar chaves salvas” se quiser removê-las.</p>
     <p class="hint" style="text-align:center">Suas escolhas são aplicadas
       automaticamente ao link. No Nuvio, cole o link em
       Settings → Content &amp; Discovery → Addons.</p>
@@ -553,6 +555,27 @@ function configureHtml() {
   }
 
   var PREFS_KEY = 'torbox-library-prefs';
+  var KEYS_KEY = 'torbox-library-keys';
+  function saveKeys(config) {
+    try {
+      if (config.torboxKey || config.tmdbKey) {
+        localStorage.setItem(KEYS_KEY, JSON.stringify({
+          torboxKey: config.torboxKey, tmdbKey: config.tmdbKey
+        }));
+      } else {
+        localStorage.removeItem(KEYS_KEY);
+      }
+    } catch (e) { /* navegador sem armazenamento: segue sem salvar */ }
+  }
+  function loadKeys() {
+    try {
+      var raw = localStorage.getItem(KEYS_KEY);
+      if (!raw) return;
+      var keys = JSON.parse(raw);
+      if (keys.torboxKey) $('torboxKey').value = keys.torboxKey;
+      if (keys.tmdbKey) $('tmdbKey').value = keys.tmdbKey;
+    } catch (e) { /* chaves invalidas: ignora */ }
+  }
   function savePrefs(config) {
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify({
@@ -600,6 +623,7 @@ function configureHtml() {
   function update() {
     var config = currentConfig();
     savePrefs(config);
+    saveKeys(config);
     var qualityCount = config.qualities.length + (config.includeCam ? 1 : 0);
     var audioCount = (pressed($('audioDubbed')) ? 1 : 0) +
       (pressed($('audioSubtitled')) ? 1 : 0);
@@ -811,6 +835,16 @@ function configureHtml() {
     update();
   });
 
+  $('clearKeys').addEventListener('click', function (event) {
+    event.preventDefault();
+    try { localStorage.removeItem(KEYS_KEY); } catch (e) { /* ignora */ }
+    $('torboxKey').value = '';
+    $('tmdbKey').value = '';
+    showError('');
+    update();
+  });
+
+  loadKeys();
   loadPrefs();
   update();
 </script>
